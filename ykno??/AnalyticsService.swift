@@ -1,17 +1,11 @@
 import Foundation
+import TelemetryDeck
 
 // MARK: - AnalyticsService
 //
-// Thin wrapper over TelemetryDeck.
-// Provides type-safe signal names and centralised event tracking.
-//
-// Setup:
-//   1. Xcode → File → Add Package Dependencies…
-//   2. Paste: https://github.com/TelemetryDeck/SwiftSDK
-//   3. Link "TelemetryDeck" to the ykno?? target
-//   4. Uncomment the `import TelemetryDeck` line and the body of each method
-
-import TelemetryDeck
+// Type-safe TelemetryDeck wrapper.
+// All signals are namespaced: Category.event
+// APP-ID: BEC0D194-6A88-4DFE-86DB-5CB1E665C4FC
 
 enum Analytics {
 
@@ -39,9 +33,6 @@ enum Analytics {
 
         // Navigation
         static let screenViewed         = "Navigation.screenViewed"
-
-        // Account
-        static let accountViewed        = "Account.viewed"
 
         // Auth
         static let userSignedIn         = "Account.signedIn"
