@@ -1,0 +1,34 @@
+# Xcode user data
+xcuserdata/
+*.xcuserdatad/
+*.xcworkspace/xcuserdata/
+
+# Build products
+build/
+DerivedData/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Dependency checkouts
+.build/
+Packages/
+
+# macOS
+.DS_Store
+*.swp
+*~
+
+# CocoaPods (if ever used)
+Pods/
+
+# Copilot / session docs (not source code)
+CHANGES_SUMMARY.md
+DEBUG_ANALYSIS.md
+DEBUGGING_COMPLETE.md
+DEBUGGING_REPORT.md
+DESIGN_QUICK_START.md
+PLAYBACK_ENGINE_DEEP_DIVE.md
+PREMIUM_DESIGN.md
+QUICK_REFERENCE.md
+icloud_cleanup_dashboard.html
