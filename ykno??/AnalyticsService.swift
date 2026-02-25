@@ -38,6 +38,10 @@ enum Analytics {
         static let userSignedIn         = "Account.signedIn"
         static let userSignedOut        = "Account.signedOut"
 
+        // Paywall
+        static let paywallShown         = "Paywall.shown"
+        static let paywallConverted     = "Paywall.converted"
+
         // Errors
         static let errorOccurred        = "Error.occurred"
     }
@@ -99,6 +103,14 @@ enum Analytics {
 
     static func userSignedOut() {
         send(Signal.userSignedOut)
+    }
+
+    static func paywallShown(trigger: String) {
+        send(Signal.paywallShown, parameters: ["trigger": trigger])
+    }
+
+    static func paywallConverted(plan: String) {
+        send(Signal.paywallConverted, parameters: ["plan": plan])
     }
 
     static func errorOccurred(_ context: String, message: String) {

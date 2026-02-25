@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 struct ContentView: View {
     @EnvironmentObject private var coordinator: SessionCoordinator
+    @EnvironmentObject private var auth: AuthService
     @State private var showPauseMenu = false
     @State private var showAccount = false
     @State private var panelHeight: CGFloat = 360
@@ -184,7 +185,8 @@ struct ContentView: View {
             )
         }
         .onPreferenceChange(PanelHeightKey.self) { panelHeight = $0 }
-        .sheet(isPresented: $showAccount) { AccountView() }
+        .onAppear { Analytics.screenViewed("Home") }
+        .sheet(isPresented: $showAccount) { AccountView().environmentObject(auth) }
         .ignoresSafeArea(edges: .bottom)
     }
 

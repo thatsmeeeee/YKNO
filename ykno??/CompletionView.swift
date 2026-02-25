@@ -295,7 +295,10 @@ struct CompletionView: View {
             }
         }
         .preferredColorScheme(.dark)
-        .onAppear { choreograph() }
+        .onAppear {
+            choreograph()
+            Analytics.screenViewed("Completion")
+        }
     }
 
     // MARK: – Choreography (ms timeline per research)
