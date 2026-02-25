@@ -5,6 +5,7 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject private var coordinator: SessionCoordinator
     @EnvironmentObject private var auth: AuthService
+    @EnvironmentObject private var network: NetworkMonitor
     @State private var showPauseMenu = false
     @State private var showAccount = false
     @State private var panelHeight: CGFloat = 360
@@ -18,6 +19,29 @@ struct ContentView: View {
 
     private var isRunningOrPreparing: Bool {
         coordinator.state == .running || coordinator.state == .preparing
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // MARK: – Offline banner
+    // ───────────────────────────────────────────────────────────────
+
+    private var offlineBanner: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "wifi.slash")
+                .font(.system(size: 12, weight: .semibold))
+            Text("No internet connection")
+                .font(.system(size: 13, weight: .semibold))
+        }
+        .foregroundStyle(DS.label)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 9)
+        .background {
+            Capsule()
+                .fill(DS.surface)
+                .overlay { Capsule().stroke(DS.danger.opacity(0.45), lineWidth: 1) }
+        }
+        .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+        .padding(.top, 8)
     }
 
     var body: some View {
@@ -70,6 +94,15 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.32), value: coordinator.uiPhase)
         .animation(.easeInOut(duration: 0.22), value: coordinator.isStartLoading)
         .preferredColorScheme(.dark)
+        .overlay(alignment: .top) {
+            Group {
+                if !network.isConnected {
+                    offlineBanner
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(.spring(duration: 0.45), value: network.isConnected)
+        }
 
     }
 

@@ -5,7 +5,8 @@ import SwiftUI
 struct ykno__App: App {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var coordinator = SessionCoordinator()
-    @StateObject private var auth = AuthService()
+    @StateObject private var auth    = AuthService()
+    @StateObject private var network = NetworkMonitor()
 
     init() {
         Analytics.configure()
@@ -16,6 +17,7 @@ struct ykno__App: App {
             ContentView()
                 .environmentObject(coordinator)
                 .environmentObject(auth)
+                .environmentObject(network)
                 .task {
                     await coordinator.handleAppLaunchRecovery()
                 }
