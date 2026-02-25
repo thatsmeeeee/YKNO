@@ -1,0 +1,985 @@
+import CoreLocation
+import Combine
+import Foundation
+import OSLog
+@preconcurrency import MapKit
+import SwiftUI
+
+#if canImport(UIKit)
+import UIKit
+#endif
+
+// SessionCoordinatorError removed — use SessionError (defined in FocusSession.swift)
+
+enum UIFocusPhase: Equatable {
+    case preStart
+    case starting
+    case runningInfo
+    case completed
+    case failed
+}
+
+struct SuggestedPlace {
+    let name: String
+    let coordinate: CLLocationCoordinate2D
+}
+
+@MainActor
+final class SessionCoordinator: ObservableObject {
+    private static let logger = Logger(subsystem: "com.ykno.focus", category: "offer-search")
+
+    @Published private(set) var state: SessionState = .idle
+    @Published private(set) var uiPhase: UIFocusPhase = .preStart
+    @Published var showBottomPanel: Bool = true
+    @Published var isStartLoading: Bool = false
+    @Published private(set) var isOffersLoading: Bool = false
+    #if DEBUG
+    @Published var useFixedTestStart: Bool = true
+    let fixedTestCoordinate: CLLocationCoordinate2D? = CLLocationCoordinate2D(latitude: 50.0755, longitude: 14.4378)
+    #else
+    let useFixedTestStart: Bool = false
+    let fixedTestCoordinate: CLLocationCoordinate2D? = nil
+    #endif
+    @Published private(set) var statusMessage: String = "Ready"
+    @Published private(set) var suggestedDestinations: [String] = []
+    @Published private(set) var suggestedPlaces: [SuggestedPlace] = []
+    @Published private(set) var routeCoordinates: [CLLocationCoordinate2D] = []
+    @Published private(set) var selectedOfferRouteCoordinates: [CLLocationCoordinate2D] = []
+    @Published private(set) var routeOffers: [RouteOffer] = []
+    @Published private(set) var selectedOfferID: String?
+    @Published private(set) var playbackFrame: PlaybackFrame?
+    @Published private(set) var rewardUnlocked = false
+    @Published private(set) var destinationName: String = ""
+    @Published private(set) var progress: Double = 0
+    @Published private(set) var resetToken = UUID()
+    @Published private(set) var cameraTransitionToken = UUID()
+    @Published private(set) var initialCameraCoordinate: CLLocationCoordinate2D?
+    @Published private(set) var isPaused: Bool = false
+    @Published private(set) var completedResult: CompletionResult?
+
+    let etaOptions: [Double] = [5, 10, 15, 20, 30, 45, 60]
+    @Published var targetETAMinutes: Double = 25 {
+        didSet {
+            if abs(oldValue - targetETAMinutes) > 0.001 {
+                invalidateOffers()
+            }
+        }
+    }
+
+    private let locationService: LocationService
+    private let poiService: POIService
+    private let routingService: RoutingService
+    private let playbackEngine: RoutePlaybackEngine
+    private let store: SessionStore
+
+    private var currentSession: FocusSession?
+    private var completionEligible = false
+    private var startAttemptToken: UInt64 = 0
+    private var lastPersistDate: Date = .distantPast
+    private var lastPersistProgressBucket: Int = -1
+    private var offerCache: [Double: [RouteOffer]] = [:]
+    private var stateMachine = SessionStateMachine()
+
+    // MARK: – State transition helper
+    /// Routes all state changes through the state machine.
+    /// Invalid transitions are logged (warning) and ignored.
+    private func setState(_ next: SessionState) {
+        if stateMachine.transition(to: next) {
+            state = next
+        }
+    }
+
+    #if canImport(UIKit)
+    private var displayLink: CADisplayLink?
+    private lazy var displayLinkProxy = DisplayLinkProxy { [weak self] timestamp in
+        Task { @MainActor in
+            self?.handleDisplayTick(timestamp: timestamp)
+        }
+    }
+    #endif
+    private var panelAutoHideTask: Task<Void, Never>?
+
+    init(
+        locationService: LocationService,
+        poiService: POIService,
+        routingService: RoutingService,
+        playbackEngine: RoutePlaybackEngine,
+        store: SessionStore
+    ) {
+        self.locationService = locationService
+        self.poiService = poiService
+        self.routingService = routingService
+        self.playbackEngine = playbackEngine
+        self.store = store
+        #if DEBUG
+        self.initialCameraCoordinate = fixedTestCoordinate
+        #else
+        self.initialCameraCoordinate = nil
+        #endif
+    }
+
+    convenience init() {
+        self.init(
+            locationService: LocationService(),
+            poiService: POIService(),
+            routingService: RoutingService(),
+            playbackEngine: RoutePlaybackEngine(),
+            store: SessionStore()
+        )
+    }
+
+    var selectedOffer: RouteOffer? {
+        guard let selectedOfferID else { return nil }
+        return routeOffers.first(where: { $0.id == selectedOfferID })
+    }
+
+    func loadRouteOffers() async {
+        guard !isOffersLoading else { return }
+        guard !isStartLoading else { return }
+        guard state == .idle || state == .completed || state == .aborted || state == .failed else {
+            statusMessage = SessionError.alreadyActive.localizedDescription
+            return
+        }
+
+        let attemptToken = beginStartAttempt()
+        cancelPanelAutoHide()
+
+        // Cache hit — restore instantly without re-searching
+        let cacheKey = targetETAMinutes
+        if let cached = offerCache[cacheKey], !cached.isEmpty {
+            routeOffers = cached
+            suggestedDestinations = cached.map { $0.plan.destinationName }
+            suggestedPlaces = cached.map { SuggestedPlace(name: $0.plan.destinationName, coordinate: $0.plan.destinationCoordinate) }
+            selectedOfferID = cached.first?.id
+            selectedOfferRouteCoordinates = cached.first?.plan.coordinates ?? []
+            isOffersLoading = false
+            setState(.idle)
+            uiPhase = .preStart
+            showBottomPanel = true
+            statusMessage = "Select an offer and tap Start"
+            Self.logger.info("offer_cache_hit eta=\(cacheKey)min count=\(cached.count)")
+            return
+        }
+
+        isOffersLoading = true
+        showBottomPanel = true
+        uiPhase = .starting
+        setState(.preparing)
+        statusMessage = "Searching offers..."
+        rewardUnlocked = false
+        completionEligible = false
+        progress = 0
+        routeOffers = []
+        selectedOfferID = nil
+        selectedOfferRouteCoordinates = []
+        suggestedDestinations = []
+        suggestedPlaces = []
+        initialCameraCoordinate = useFixedTestStart ? fixedTestCoordinate : nil
+
+        do {
+            let sourceLocation = try await resolveSourceLocation()
+            initialCameraCoordinate = sourceLocation.coordinate
+            guard isCurrentStartAttempt(attemptToken) else { return }
+
+            let targetDuration = targetETAMinutes * 60
+            Self.logger.info("offer_search_start target_min=\(self.targetETAMinutes, format: .fixed(precision: 1))")
+            let offers = try await gatherOffers(
+                sourceLocation: sourceLocation,
+                targetDuration: targetDuration,
+                attemptToken: attemptToken
+            )
+            guard isCurrentStartAttempt(attemptToken) else { return }
+            guard !offers.isEmpty else {
+                throw SessionError.noOffersFound
+            }
+
+            let selected = Array(offers.prefix(OfferSearchTuning.targetOfferCount))
+            offerCache[cacheKey] = selected
+            routeOffers = selected
+            suggestedDestinations = selected.map { $0.plan.destinationName }
+            suggestedPlaces = selected.map { SuggestedPlace(name: $0.plan.destinationName, coordinate: $0.plan.destinationCoordinate) }
+            selectedOfferID = selected.first?.id
+            selectedOfferRouteCoordinates = selected.first?.plan.coordinates ?? []
+
+            isOffersLoading = false
+            setState(.idle)
+            uiPhase = .preStart
+            if selected.count >= OfferSearchTuning.targetOfferCount {
+                statusMessage = "Select an offer and tap Start"
+            } else {
+                statusMessage = "Found \(selected.count) matching offer\(selected.count == 1 ? "" : "s"). Adjust ETA for more options."
+            }
+            let etaList = selected.map { Int(($0.etaSec / 60).rounded()) }.map(String.init).joined(separator: ",")
+            Self.logger.info("offer_search_success count=\(selected.count) etas_min=[\(etaList)]")
+            Analytics.offersSearched(etaMinutes: targetETAMinutes, resultCount: selected.count)
+        } catch {
+            guard isCurrentStartAttempt(attemptToken) else { return }
+            isOffersLoading = false
+            uiPhase = .preStart
+            showBottomPanel = true
+            setState(.failed)
+            statusMessage = "No matching offers found for this ETA. Try changing ETA."
+            routeOffers = []
+            selectedOfferID = nil
+            selectedOfferRouteCoordinates = []
+            Self.logger.error("offer_search_failed target_min=\(self.targetETAMinutes, format: .fixed(precision: 1))")
+            Analytics.errorOccurred("offerSearch", message: "No offers for \(Int(targetETAMinutes))min")
+        }
+    }
+
+    func selectOffer(_ id: String) {
+        guard let offer = routeOffers.first(where: { $0.id == id }) else { return }
+        selectedOfferID = offer.id
+        selectedOfferRouteCoordinates = offer.plan.coordinates
+        statusMessage = "Selected \(offer.plan.destinationName)"
+        Analytics.offerSelected(etaMinutes: offer.etaSec / 60, etaBand: offer.etaBand.rawValue)
+    }
+
+    func startSelectedOffer() async {
+        guard !isStartLoading else { return }
+        guard !isOffersLoading else { return }
+        guard let offer = selectedOffer else {
+            statusMessage = SessionError.noSelectedOffer.localizedDescription
+            return
+        }
+
+        let attemptToken = beginStartAttempt()
+        isStartLoading = true
+        showBottomPanel = true
+        uiPhase = .starting
+        setState(.preparing)
+        statusMessage = "Preparing route..."
+
+        do {
+            try Task.checkCancellation()
+            guard isCurrentStartAttempt(attemptToken) else { return }
+
+            // Use the offer's actual ETA, not the slider target
+            let targetDuration = offer.etaSec
+            playbackEngine.prepare(route: offer.plan, targetDuration: targetDuration)
+            let startDate = Date()
+            playbackEngine.start(at: startDate)
+
+            let session = FocusSession(
+                id: UUID(),
+                targetDuration: targetDuration,
+                startDate: startDate,
+                plannedETA: offer.etaSec,
+                routeID: offer.plan.id,
+                status: .running
+            )
+
+            currentSession = session
+            routeCoordinates = offer.plan.coordinates
+            destinationName = offer.plan.destinationName
+            playbackFrame = PlaybackFrame(
+                coordinate: offer.plan.coordinates[0],
+                heading: 0,
+                progress: 0,
+                remainingTime: targetDuration,
+                remainingDistanceMeters: offer.distanceMeters
+            )
+            progress = 0
+            completionEligible = true
+            rewardUnlocked = false
+            isPaused = false
+            isStartLoading = false
+            setState(.running)
+            uiPhase = .runningInfo
+            statusMessage = "Focus session running"
+            cameraTransitionToken = UUID()
+            persistSnapshot(force: true)
+            startDisplayLoop()
+            schedulePanelAutoHide()
+            Analytics.sessionStarted(etaMinutes: offer.etaSec / 60, destinationName: offer.plan.destinationName)
+        } catch {
+            guard isCurrentStartAttempt(attemptToken) else { return }
+            isStartLoading = false
+            let nextState: SessionState = error is CancellationError ? .aborted : .failed
+            setState(nextState)
+            uiPhase = error is CancellationError ? .preStart : .failed
+            showBottomPanel = true
+            statusMessage = error is CancellationError ? "Session cancelled" : error.localizedDescription
+            teardownSession(clearPersistence: true)
+        }
+    }
+
+    func startSession(duration: TimeInterval) async {
+        targetETAMinutes = duration / 60
+        await loadRouteOffers()
+        if selectedOffer != nil {
+            await startSelectedOffer()
+        }
+    }
+
+    func togglePause() {
+        guard state == .running else { return }
+        if isPaused {
+            playbackEngine.resume()
+            isPaused = false
+            statusMessage = "Focus session running"
+            Analytics.sessionResumed()
+        } else {
+            playbackEngine.pause()
+            isPaused = true
+            statusMessage = "Session paused"
+            Analytics.sessionPaused()
+        }
+    }
+
+    func stopSession(userInitiated: Bool) {
+        guard state == .running || state == .preparing || isOffersLoading else { return }
+        invalidateStartAttempt()
+        locationService.cancelCurrentRequest()
+
+        isPaused = false
+        setState(.aborted)
+        statusMessage = userInitiated ? "Session stopped" : "Session aborted"
+        rewardUnlocked = false
+        completionEligible = false
+        isStartLoading = false
+        isOffersLoading = false
+        uiPhase = .preStart
+        showBottomPanel = true
+        teardownSession(clearPersistence: true)
+        Analytics.sessionAborted(userInitiated: userInitiated, progressPercent: Int(progress * 100))
+    }
+
+    func handleAppLaunchRecovery() async {
+        // 1. Try local UserDefaults first (fast, no network)
+        if let snapshot = store.load() {
+            if snapshot.session.status == .running || snapshot.session.status == .preparing {
+                stateMachine.forceSet(.aborted)
+                state = stateMachine.current
+                uiPhase = .preStart
+                statusMessage = "Previous session was stopped after app close"
+                rewardUnlocked = false
+                completionEligible = false
+                isStartLoading = false
+                isOffersLoading = false
+                showBottomPanel = true
+                teardownSession(clearPersistence: true)
+            } else if snapshot.session.status == .completed {
+                stateMachine.forceSet(.completed)
+                state = stateMachine.current
+                uiPhase = .completed
+                rewardUnlocked = snapshot.completionEligible
+                statusMessage = "Previous session completed"
+                routeCoordinates = snapshot.routeCoordinates.map(\.coordinate)
+                showBottomPanel = true
+                store.clear()
+            }
+            return
+        }
+
+        // 2. Fallback: try storage for cross-device recovery
+        let storage = StorageFactory.make()
+        if let cloudSnapshot = try? await storage.fetchActiveSession() {
+            store.save(snapshot: cloudSnapshot)
+            stateMachine.forceSet(.aborted)
+            state = stateMachine.current
+            uiPhase = .preStart
+            statusMessage = "Session from another device was stopped"
+            rewardUnlocked = false
+            completionEligible = false
+            isStartLoading = false
+            isOffersLoading = false
+            showBottomPanel = true
+            teardownSession(clearPersistence: true)
+        }
+    }
+
+    func handleScenePhaseChange(_ phase: ScenePhase) {
+        switch phase {
+        case .active:
+            return
+        case .inactive, .background:
+            persistSnapshot(force: true)
+            if state == .running, let snapshot = store.load() {
+                Task {
+                    let storage = StorageFactory.make()
+                    try? await storage.saveActiveSession(snapshot)
+                }
+            }
+        @unknown default:
+            persistSnapshot(force: true)
+        }
+    }
+
+    func markCompletedIfEligible() {
+        guard state == .running,
+              completionEligible,
+              progress >= 1,
+              var session = currentSession,
+              let offer = selectedOffer else { return }
+
+        session.status = .completed
+        currentSession = session
+
+        let seed   = deterministicSeed(from: offer.plan.id)
+        let result = RewardEngine.shared.completeSessionAndComputeReward(
+            etaSec: offer.etaSec,
+            distanceMeters: offer.distanceMeters,
+            category: "other",
+            searchSeed: seed,
+            token: offer.plan.id,
+            etaBand: offer.etaBand
+        )
+        completedResult = result
+        Task {
+            let storage = StorageFactory.make()
+            try? await storage.saveJourney(session, result: result)
+        }
+        setState(.completed)
+        uiPhase = .completed
+        statusMessage = "Arrived. Reward unlocked"
+        rewardUnlocked = true
+        isStartLoading = false
+        showBottomPanel = true
+        cancelPanelAutoHide()
+        finalizeCompletion()
+        Analytics.sessionCompleted(
+            durationSec: result.durationSec,
+            distanceMeters: result.distanceMeters,
+            reward: result.breakdown.finalPay,
+            streakDays: result.streakDays
+        )
+    }
+
+    /// Called from the completion screen's "New Journey" button.
+    /// Resets all state so the user can start a fresh session.
+    func resetToIdle() {
+        completedResult     = nil
+        rewardUnlocked      = false
+        completionEligible  = false
+        offerCache          = [:]
+        routeOffers         = []
+        selectedOfferID     = nil
+        selectedOfferRouteCoordinates = []
+        suggestedDestinations = []
+        suggestedPlaces     = []
+        routeCoordinates    = []
+        playbackFrame       = nil
+        destinationName     = ""
+        progress            = 0
+        isPaused            = false
+        isStartLoading      = false
+        isOffersLoading     = false
+        initialCameraCoordinate = useFixedTestStart ? fixedTestCoordinate : nil
+        resetToken          = UUID()
+        cameraTransitionToken = UUID()
+        statusMessage       = "Ready"
+        
+        cancelPanelAutoHide()
+        stopDisplayLoop()
+        playbackEngine.stop()
+        currentSession      = nil
+        lastPersistDate     = .distantPast
+        lastPersistProgressBucket = -1
+        
+        stateMachine.transition(to: .idle)
+        state               = stateMachine.current
+        uiPhase             = .preStart
+        showBottomPanel     = true
+    }
+
+    private func resolveSourceLocation() async throws -> CLLocation {
+        #if DEBUG
+        if useFixedTestStart, let fixedTestCoordinate {
+            statusMessage = "Using Prague test starting point..."
+            return CLLocation(latitude: fixedTestCoordinate.latitude, longitude: fixedTestCoordinate.longitude)
+        }
+        #endif
+        return try await locationService.currentLocation()
+    }
+
+    private func gatherOffers(
+        sourceLocation: CLLocation,
+        targetDuration: TimeInterval,
+        attemptToken: UInt64
+    ) async throws -> [RouteOffer] {
+        let sourceCoordinate = sourceLocation.coordinate
+        let toleranceBands = OfferSearchTuning.toleranceBands
+        var aggregate: [RouteOffer] = []
+
+        for tier in 0..<toleranceBands.count {
+            guard isCurrentStartAttempt(attemptToken) else { return [] }
+            
+            let tierLabel = tier == 0 ? "Nearby" : tier == 1 ? "Wider area" : "Extended area"
+            statusMessage = "Searching \(tierLabel.lowercased())…"
+            Self.logger.debug("gatherOffers_tier_start tier=\(tier) targetDur=\(Int(targetDuration))sec")
+            let candidates = try await poiService.findCandidates(
+                around: sourceLocation,
+                maxResults: OfferSearchTuning.perTierCandidateLimit,
+                targetDuration: targetDuration,
+                tier: tier
+            )
+            guard isCurrentStartAttempt(attemptToken) else { return [] }
+            Self.logger.debug("gatherOffers_tier tier=\(tier) candidates=\(candidates.count)")
+            if candidates.isEmpty {
+                Self.logger.debug("gatherOffers_tier_skip tier=\(tier) no candidates, continuing")
+                continue
+            }
+
+            let tolerance = toleranceBands[min(tier, toleranceBands.count - 1)]
+            Self.logger.debug("gatherOffers_routing_start tier=\(tier) candidates=\(candidates.count) tolerance=\(String(format: "%.2f", tolerance))")
+            
+            // Timeout pro routing tier
+            let tierOffers: [RouteOffer]
+            do {
+                tierOffers = try await withThrowingTaskGroup(of: [RouteOffer].self) { group in
+                    group.addTask {
+                        await self.rankedOffersForCandidates(
+                            from: sourceCoordinate,
+                            candidates: candidates,
+                            targetDuration: targetDuration,
+                            tolerance: tolerance,
+                            isFallbackTier: tier > 0
+                        )
+                    }
+                    group.addTask {
+                        try await Task.sleep(nanoseconds: UInt64(OfferSearchTuning.routingTimeoutSec * 1_000_000_000))
+                        throw SessionError.searchTimeout
+                    }
+                    if let result = try await group.next() {
+                        group.cancelAll()
+                        return result
+                    }
+                    return []
+                }
+            } catch is CancellationError {
+                return []
+            } catch {
+                Self.logger.warning("gatherOffers_routing_timeout tier=\(tier)")
+                // Pokud timeout, ale máme už nějaké offers, vrať je
+                if !aggregate.isEmpty {
+                    return aggregate
+                }
+                throw error
+            }
+            
+            Self.logger.debug("gatherOffers_routing_done tier=\(tier) offers=\(tierOffers.count)")
+            aggregate = mergeOffers(primary: aggregate, incoming: tierOffers)
+            Self.logger.debug("gatherOffers_tier_result tier=\(tier) offers=\(tierOffers.count) aggregate=\(aggregate.count)")
+            
+            // Early exit pokud máme dost nabídek
+            if aggregate.count >= OfferSearchTuning.targetOfferCount {
+                Self.logger.debug("gatherOffers_tier_threshold tier=\(tier) reached target, returning \(aggregate.count) offers")
+                return Array(aggregate.prefix(OfferSearchTuning.targetOfferCount))
+            }
+            
+            // Pokud tier 0 našel aspoň nějaké nabídky, nemusíme pokračovat na další tiery
+            if tier == 0 && aggregate.count >= 1 {
+                Self.logger.debug("gatherOffers_tier0_sufficient found \(aggregate.count) offers, skipping remaining tiers")
+                return aggregate
+            }
+        }
+
+        Self.logger.debug("gatherOffers_complete aggregate=\(aggregate.count) tolerance=\(toleranceBands.count)")
+        return Array(aggregate.prefix(OfferSearchTuning.targetOfferCount))
+    }
+
+    private func rankedOffersForCandidates(
+        from source: CLLocationCoordinate2D,
+        candidates: [POICandidate],
+        targetDuration: TimeInterval,
+        tolerance: Double,
+        isFallbackTier: Bool
+    ) async -> [RouteOffer] {
+
+        // Take the best-distance-matched candidates (sorted inside balancedCandidates)
+        // and send only `maxRoutingCandidates` to MKDirections to avoid rate limiting.
+        let shortlisted = balancedCandidates(
+            from: candidates,
+            targetDuration: targetDuration,
+            limit: OfferSearchTuning.maxRoutingCandidates
+        ).filter {
+            CLLocationCoordinate2DIsValid($0.coordinate) &&
+            $0.coordinate.latitude.isFinite &&
+            $0.coordinate.longitude.isFinite
+        }
+
+        // Capture helpers as local values to avoid actor-isolation issues inside tasks
+        let makeEtaBand: (TimeInterval) -> ETABand = { sec in
+            let m = sec / 60
+            if m < 15 { return .short }
+            if m <= 30 { return .medium }
+            return .long
+        }
+
+        struct RouteResult {
+            let plan: RoutePlan
+            let candidateDistance: CLLocationDistance
+        }
+
+        var rawResults: [RouteResult] = []
+        var successCount = 0
+        var failCount = 0
+        var iterator = shortlisted.makeIterator()
+
+        await withTaskGroup(of: RouteResult?.self) { group in
+            func enqueueNext() {
+                guard let candidate = iterator.next() else { return }
+                group.addTask { [routingService] in
+                    guard let plan = try? await routingService.buildRoute(
+                        from: source,
+                        to: candidate.coordinate,
+                        destinationName: candidate.name
+                    ) else { return nil }
+                    return RouteResult(plan: plan, candidateDistance: candidate.distance)
+                }
+            }
+
+            for _ in 0..<min(OfferSearchTuning.maxRoutingConcurrency, shortlisted.count) {
+                enqueueNext()
+            }
+            for await result in group {
+                if let result {
+                    successCount += 1
+                    rawResults.append(result)
+                } else {
+                    failCount += 1
+                }
+                enqueueNext()
+            }
+        }
+
+        let built: [RouteOffer] = rawResults.map { r in
+            let deviation = abs(r.plan.expectedTravelTime - targetDuration) / max(targetDuration, 1)
+            let band  = makeEtaBand(r.plan.expectedTravelTime)
+            let price = priceEstimate(for: r.plan, distanceMeters: r.candidateDistance)
+            return RouteOffer(
+                id: r.plan.id,
+                plan: r.plan,
+                etaSec: r.plan.expectedTravelTime,
+                distanceMeters: r.candidateDistance,
+                priceEstimate: price,
+                deviationFromTarget: deviation,
+                etaBand: band,
+                isFallbackTier: isFallbackTier
+            )
+        }
+
+        Self.logger.debug("offer_route_build candidates=\(shortlisted.count) success=\(successCount) failed=\(failCount)")
+
+        // Sort by closeness to target ETA; respect floor only for long sessions
+        let etaFloor = targetDuration >= OfferSearchTuning.longEtaThresholdSec
+            ? targetDuration * OfferSearchTuning.longEtaFloorRatio : 0
+
+        var pool = built.filter { $0.deviationFromTarget <= tolerance && $0.etaSec >= etaFloor }
+        if pool.isEmpty { pool = built.filter { $0.etaSec >= etaFloor } }
+        if pool.isEmpty { pool = built }  // last resort: any route is better than nothing
+
+        pool.sort { abs($0.etaSec - targetDuration) < abs($1.etaSec - targetDuration) }
+        return pool
+    }
+
+    private func balancedCandidates(
+        from candidates: [POICandidate],
+        targetDuration: TimeInterval,
+        limit: Int
+    ) -> [POICandidate] {
+        guard candidates.count > limit else { return candidates }
+
+        let targetDistance = max(targetDuration * POISearchTuning.estimatedUrbanSpeedMps, 1_200)
+        let shortMax = targetDistance * 0.75
+        let matchMax = targetDistance * 1.35
+
+        var short: [POICandidate] = []
+        var match: [POICandidate] = []
+        var long: [POICandidate] = []
+
+        for candidate in candidates {
+            if candidate.distance < shortMax {
+                short.append(candidate)
+            } else if candidate.distance <= matchMax {
+                match.append(candidate)
+            } else {
+                long.append(candidate)
+            }
+        }
+
+        func byTargetCloseness(_ lhs: POICandidate, _ rhs: POICandidate) -> Bool {
+            abs(lhs.distance - targetDistance) < abs(rhs.distance - targetDistance)
+        }
+
+        short.sort(by: byTargetCloseness)
+        match.sort(by: byTargetCloseness)
+        long.sort(by: byTargetCloseness)
+
+        var selected: [POICandidate] = []
+        selected.reserveCapacity(limit)
+
+        let buckets: [[POICandidate]]
+        if targetDuration >= OfferSearchTuning.longEtaThresholdSec {
+            buckets = [match, long, short]
+        } else {
+            buckets = [match, short, long]
+        }
+
+        var indices = Array(repeating: 0, count: buckets.count)
+
+        while selected.count < limit {
+            var appended = false
+            for i in buckets.indices {
+                let idx = indices[i]
+                guard idx < buckets[i].count else { continue }
+                selected.append(buckets[i][idx])
+                indices[i] += 1
+                appended = true
+                if selected.count >= limit { break }
+            }
+            if !appended { break }
+        }
+
+        if selected.count < limit {
+            var seen = Set(selected.map { "\($0.name)-\($0.coordinate.latitude)-\($0.coordinate.longitude)" })
+            let remaining = candidates.sorted(by: byTargetCloseness)
+            for candidate in remaining where selected.count < limit {
+                let key = "\(candidate.name)-\(candidate.coordinate.latitude)-\(candidate.coordinate.longitude)"
+                if seen.insert(key).inserted {
+                    selected.append(candidate)
+                }
+            }
+        }
+
+        return selected
+    }
+
+    private func etaBand(for etaSec: TimeInterval) -> ETABand {
+        let minutes = etaSec / 60
+        if minutes < 15 { return .short }
+        if minutes <= 30 { return .medium }
+        return .long
+    }
+
+    private func deduplicateOffers(_ offers: [RouteOffer]) -> [RouteOffer] {
+        var seen: Set<String> = []
+        var deduped: [RouteOffer] = []
+        for offer in offers {
+            if seen.insert(offer.id).inserted {
+                deduped.append(offer)
+            }
+        }
+        return deduped
+    }
+
+    private func mergeOffers(primary: [RouteOffer], incoming: [RouteOffer]) -> [RouteOffer] {
+        var merged = primary
+        var seen = Set(primary.map(\.id))
+        for offer in incoming where seen.insert(offer.id).inserted {
+            merged.append(offer)
+        }
+        merged.sort { lhs, rhs in
+            if lhs.deviationFromTarget == rhs.deviationFromTarget {
+                return lhs.etaSec < rhs.etaSec
+            }
+            return lhs.deviationFromTarget < rhs.deviationFromTarget
+        }
+        return merged
+    }
+
+    private func priceEstimate(for plan: RoutePlan, distanceMeters: CLLocationDistance) -> Double {
+        let seed = deterministicSeed(from: plan.id)
+        let breakdown = RewardEngine.shared.rewardBreakdown(
+            etaSec: plan.expectedTravelTime,
+            distanceMeters: distanceMeters,
+            category: "other",
+            searchSeed: seed,
+            token: plan.id,
+            context: .offer
+        )
+
+        let jitter = Double((seed % 3) - 1)
+        return max(0, round(breakdown.finalPay + jitter))
+    }
+
+    private func deterministicSeed(from routeID: String) -> Int {
+        var hash: UInt64 = 1469598103934665603
+        for byte in routeID.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 1099511628211
+        }
+        return Int(hash % 10_000)
+    }
+
+    private func persistSnapshot(force: Bool = false) {
+        guard var session = currentSession else { return }
+        let now = Date()
+        let progressBucket = Int((progress * 100).rounded(.down))
+        if !force,
+           now.timeIntervalSince(lastPersistDate) < 0.5,
+           progressBucket == lastPersistProgressBucket {
+            return
+        }
+        session.status = state
+        let snapshot = PersistedSessionSnapshot(
+            session: session,
+            routeCoordinates: routeCoordinates.map(CoordinateSnapshot.init),
+            progress: progress,
+            completionEligible: completionEligible,
+            pausedElapsed: isPaused ? playbackEngine.currentPausedElapsed : nil,
+            isPaused: isPaused
+        )
+        store.save(snapshot: snapshot)
+        lastPersistDate = now
+        lastPersistProgressBucket = progressBucket
+    }
+
+    private func teardownSession(clearPersistence: Bool) {
+        cancelPanelAutoHide()
+        stopDisplayLoop()
+        playbackEngine.stop()
+        currentSession = nil
+        progress = 0
+        playbackFrame = nil
+        routeCoordinates = []
+        selectedOfferRouteCoordinates = []
+        routeOffers = []
+        selectedOfferID = nil
+        destinationName = ""
+        suggestedDestinations = []
+        suggestedPlaces = []
+        initialCameraCoordinate = useFixedTestStart ? fixedTestCoordinate : nil
+        resetToken = UUID()
+        lastPersistDate = .distantPast
+        lastPersistProgressBucket = -1
+        if clearPersistence {
+            store.clear()
+            Task {
+                let storage = StorageFactory.make()
+                try? await storage.clearActiveSession()
+            }
+        }
+    }
+
+    private func finalizeCompletion() {
+        cancelPanelAutoHide()
+        stopDisplayLoop()
+        playbackEngine.stop()
+        currentSession = nil
+        completionEligible = false
+        progress = 1
+        lastPersistDate = .distantPast
+        lastPersistProgressBucket = -1
+        store.clear()
+        Task {
+            let storage = StorageFactory.make()
+            try? await storage.clearActiveSession()
+        }
+    }
+
+    private func schedulePanelAutoHide() {
+        cancelPanelAutoHide()
+        panelAutoHideTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: SessionUITuning.panelAutoHideDelayNs)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self, self.state == .running else { return }
+                self.showBottomPanel = false
+            }
+        }
+    }
+
+    func revealControls() {
+        guard state == .running else { return }
+        showBottomPanel = true
+        schedulePanelAutoHide()
+    }
+
+    private func cancelPanelAutoHide() {
+        panelAutoHideTask?.cancel()
+        panelAutoHideTask = nil
+    }
+
+    private func handleDisplayTick(timestamp: CFTimeInterval) {
+        guard state == .running else { return }
+        guard !isPaused else { return }   // engine returns nil when paused — skip tick silently
+        guard let frame = playbackEngine.tick(displayTimestamp: timestamp), frame.coordinate.latitude.isFinite, frame.coordinate.longitude.isFinite else {
+            fail(with: RoutingError.invalidGeometry)
+            return
+        }
+
+        playbackFrame = frame
+        progress = frame.progress
+        statusMessage = "Driving to \(destinationName)"
+        if frame.progress >= 1 {
+            markCompletedIfEligible()
+        } else {
+            persistSnapshot()
+        }
+    }
+
+    private func invalidateOffers() {
+        guard state.preStartStateEquivalent else { return }
+        if !routeOffers.isEmpty {
+            routeOffers = []
+            selectedOfferID = nil
+            selectedOfferRouteCoordinates = []
+            suggestedDestinations = []
+            suggestedPlaces = []
+            statusMessage = "ETA changed. Tap Find Routes again."
+        }
+    }
+
+    private func fail(with error: Error) {
+        isStartLoading = false
+        isOffersLoading = false
+        setState(.failed)
+        uiPhase = .failed
+        showBottomPanel = true
+        statusMessage = error.localizedDescription
+        cancelPanelAutoHide()
+        teardownSession(clearPersistence: true)
+        Analytics.errorOccurred("session", message: error.localizedDescription)
+    }
+
+    private func beginStartAttempt() -> UInt64 {
+        startAttemptToken &+= 1
+        return startAttemptToken
+    }
+
+    private func invalidateStartAttempt() {
+        startAttemptToken &+= 1
+    }
+
+    private func isCurrentStartAttempt(_ token: UInt64) -> Bool {
+        token == startAttemptToken
+    }
+
+    private func startDisplayLoop() {
+        #if canImport(UIKit)
+        stopDisplayLoop()
+        let displayLink = CADisplayLink(target: displayLinkProxy, selector: #selector(DisplayLinkProxy.onTick(_:)))
+        displayLink.add(to: .main, forMode: .common)
+        self.displayLink = displayLink
+        #endif
+    }
+
+    private func stopDisplayLoop() {
+        #if canImport(UIKit)
+        displayLink?.invalidate()
+        displayLink = nil
+        #endif
+    }
+}
+
+private extension SessionState {
+    var preStartStateEquivalent: Bool {
+        self == .idle || self == .completed || self == .aborted || self == .failed
+    }
+}
+
+#if canImport(UIKit)
+private final class DisplayLinkProxy: NSObject {
+    private let callback: (CFTimeInterval) -> Void
+
+    init(callback: @escaping (CFTimeInterval) -> Void) {
+        self.callback = callback
+    }
+
+    @objc func onTick(_ link: CADisplayLink) {
+        callback(link.timestamp)
+    }
+}
+#endif
