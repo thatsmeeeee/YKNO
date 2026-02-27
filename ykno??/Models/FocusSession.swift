@@ -48,6 +48,23 @@ struct CompletionResult {
     let etaBand: ETABand
 }
 
+/// A persisted, display-ready record of one completed journey.
+/// Replaces the pattern of fetching [FocusSession] and discarding the CompletionResult.
+/// All reward / activity fields that were saved in LocalJourney are now surfaced here.
+struct JourneyRecord: Identifiable, Sendable {
+    let id: UUID
+    let startDate: Date
+    let targetDuration: TimeInterval   // planned (for comparison)
+    let plannedETA: TimeInterval
+    let routeID: String
+    // Actual completion data
+    let durationSec: TimeInterval
+    let distanceMeters: Double
+    let finalPay: Double
+    let streakDays: Int
+    let etaBand: ETABand
+}
+
 struct RouteOffer: Identifiable {
     let id: String
     let plan: RoutePlan

@@ -80,9 +80,9 @@ final class MockStorageTests: XCTestCase {
         try await storage.saveActiveSession(snapshot)
         let fetched = try await storage.fetchActiveSession()
 
-        XCTAssertNotNil(fetched)
-        XCTAssertEqual(fetched?.session.id, snapshot.session.id)
-        XCTAssertEqual(fetched?.progress, 0.5, accuracy: 0.001)
+        let unwrapped = try XCTUnwrap(fetched)
+        XCTAssertEqual(unwrapped.session.id, snapshot.session.id)
+        XCTAssertEqual(unwrapped.progress, 0.5, accuracy: 0.001)
     }
 
     func test_clearActiveSession_removesIt() async throws {
@@ -151,6 +151,7 @@ final class MockStorageTests: XCTestCase {
                 longSessionMultiplier: 1.0,
                 fatigueGuardMultiplier: 1.0,
                 streakMultiplier: 1.0,
+                freemiumMultiplier: 1.0,
                 finalPay: 10.0
             ),
             streakDays: 1,

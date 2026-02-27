@@ -11,13 +11,14 @@ struct RewardBreakdown: Codable {
     let longSessionMultiplier: Double
     let fatigueGuardMultiplier: Double
     let streakMultiplier: Double
+    let freemiumMultiplier: Double
     let finalPay: Double
 }
 
 struct StreakState {
     let lastCompletionDay: String?
     let dayStreakCount: Int
-    let longestStreak: Int
+    var longestStreak: Int = 0
 }
 
 final class RewardEngine {
@@ -62,6 +63,8 @@ final class RewardEngine {
         searchSeed: Int,
         token: String,
         etaBand: ETABand = .medium,
+        journeyIndex: Int = 1,
+        userTier: UserTier = .free,
         now: Date = Date()
     ) -> CompletionResult {
         let before = currentStreakState(now: now)
@@ -73,7 +76,9 @@ final class RewardEngine {
             searchSeed: searchSeed,
             token: token,
             streakState: before,
-            context: .completion
+            context: .completion,
+            journeyIndex: journeyIndex,
+            userTier: userTier
         )
         persist(streakState: after)
         return CompletionResult(
@@ -92,7 +97,9 @@ final class RewardEngine {
         searchSeed: Int,
         token: String,
         streakState: StreakState? = nil,
-        context: RewardContext
+        context: RewardContext,
+        journeyIndex: Int = 1,
+        userTier: UserTier = .free
     ) -> RewardBreakdown {
         let streak = streakState ?? currentStreakState()
         let sessionMinutes = max(10.0, etaSec / 60.0)
@@ -104,9 +111,18 @@ final class RewardEngine {
         let longSessionMultiplier = 1 + 0.12 * pow(min(sessionMinutes, 90) / 90, 1.4)
         let fatigueGuardMultiplier = 1 + 0.04 * (1 - exp(-(max(0, sessionMinutes - 90) / 45)))
         let streakMultiplier = streakMultiplier(for: streak, context: context)
+
+        // Freemium diminishing tier (gradual decay for free 5+, no decay for premium)
+        let freemiumMultiplier = DiminishingTier.multiplier(journeyIndex: journeyIndex, tier: userTier)
+
+        // Short-session penalty: sessions under 12 min get reduced reward (anti-exploit)
+        let shortPenalty: Double = sessionMinutes < FreemiumLimits.minFullRewardMinutes
+            ? clamp(sessionMinutes / FreemiumLimits.minFullRewardMinutes, min: 0.5, max: 1.0)
+            : 1.0
+
         let jitter = 1 + ((deterministicUnitInterval(seed: searchSeed, token: token) * 0.12) - 0.06)
 
-        let raw = basePay * durationGrowth * longSessionMultiplier * fatigueGuardMultiplier * streakMultiplier * jitter
+        let raw = basePay * durationGrowth * longSessionMultiplier * fatigueGuardMultiplier * streakMultiplier * freemiumMultiplier * shortPenalty * jitter
         let clamped = clamp(raw, min: 8.0, max: 55.0)
         let finalPay = round(clamped)
 
@@ -115,6 +131,7 @@ final class RewardEngine {
             longSessionMultiplier: longSessionMultiplier,
             fatigueGuardMultiplier: fatigueGuardMultiplier,
             streakMultiplier: streakMultiplier,
+            freemiumMultiplier: freemiumMultiplier,
             finalPay: finalPay
         )
     }
@@ -221,7 +238,9 @@ final class RewardEngine {
             searchSeed: 0,
             token: "calibration",
             streakState: streak,
-            context: .offer
+            context: .offer,
+            journeyIndex: 1,
+            userTier: .free
         ).finalPay
         let r120 = rewardBreakdown(
             etaSec: 120 * 60,
@@ -230,7 +249,9 @@ final class RewardEngine {
             searchSeed: 0,
             token: "calibration",
             streakState: streak,
-            context: .offer
+            context: .offer,
+            journeyIndex: 1,
+            userTier: .free
         ).finalPay
 
         let ratio = r120 / max(1.0, (r30 * 4.0))

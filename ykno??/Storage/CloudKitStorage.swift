@@ -29,7 +29,18 @@ final class CloudKitStorage: StorageService {
     // MARK: - Journey
 
     func saveJourney(_ session: FocusSession, result: CompletionResult) async throws {
-        await cache.appendJourney(session)
+        await cache.appendJourney(JourneyRecord(
+            id: session.id,
+            startDate: session.startDate,
+            targetDuration: session.targetDuration,
+            plannedETA: session.plannedETA,
+            routeID: session.routeID,
+            durationSec: result.durationSec,
+            distanceMeters: result.distanceMeters,
+            finalPay: result.breakdown.finalPay,
+            streakDays: result.streakDays,
+            etaBand: result.etaBand
+        ))
         guard await isAvailable() else {
             throw StorageError.networkUnavailable
         }
@@ -54,7 +65,7 @@ final class CloudKitStorage: StorageService {
         }
     }
 
-    func fetchJourneys() async throws -> [FocusSession] {
+    func fetchJourneys() async throws -> [JourneyRecord] {
         if let cached = await cache.getJourneys() {
             return cached
         }
@@ -75,7 +86,7 @@ final class CloudKitStorage: StorageService {
                 }
             }
 
-            let sessions: [FocusSession] = fetchedRecords.compactMap { record -> FocusSession? in
+            let records: [JourneyRecord] = fetchedRecords.compactMap { record -> JourneyRecord? in
                 guard let idStr = record["id"] as? String,
                       let id = UUID(uuidString: idStr),
                       let startDate = record["startDate"] as? Date,
@@ -83,17 +94,28 @@ final class CloudKitStorage: StorageService {
                       let plannedETA = record["plannedETA"] as? Double else {
                     return nil
                 }
-                return FocusSession(
+                let finalPay: Double
+                if let data = record["rewardBreakdown"] as? Data,
+                   let breakdown = try? JSONDecoder().decode(RewardBreakdown.self, from: data) {
+                    finalPay = breakdown.finalPay
+                } else {
+                    finalPay = 0
+                }
+                return JourneyRecord(
                     id: id,
-                    targetDuration: targetDuration,
                     startDate: startDate,
+                    targetDuration: targetDuration,
                     plannedETA: plannedETA,
                     routeID: record["routeID"] as? String ?? "",
-                    status: .completed
+                    durationSec: record["actualDuration"] as? Double ?? 0,
+                    distanceMeters: record["distanceMeters"] as? Double ?? 0,
+                    finalPay: finalPay,
+                    streakDays: record["streakDays"] as? Int ?? 0,
+                    etaBand: ETABand(rawValue: record["etaBand"] as? String ?? "") ?? .medium
                 )
             }
-            await cache.setJourneys(sessions)
-            return sessions
+            await cache.setJourneys(records)
+            return records
         } catch {
             throw mapCKError(error, context: "fetchJourneys")
         }
@@ -225,6 +247,13 @@ final class CloudKitStorage: StorageService {
         }
     }
 
+    func clearUserData() async throws {
+        // Clear in-memory cache
+        await cache.clearAll()
+        // Full CloudKit record deletion would require iterating all Journey/SavedRoute
+        // records — deferred since CloudKit is disabled on personal dev accounts.
+    }
+
     // MARK: - Saved Routes
 
     func saveRoute(_ route: RoutePlan) async throws {
@@ -320,16 +349,17 @@ final class CloudKitStorage: StorageService {
 // MARK: - In-Memory Cache (Offline-First)
 
 private actor StorageCache {
-    private var journeys: [FocusSession]?
+    private var journeys: [JourneyRecord]?
     private var streak: StreakState?
     private var activeSession: PersistedSessionSnapshot?
     private var savedRoutes: [RoutePlan]?
 
-    func getJourneys() -> [FocusSession]? { journeys }
-    func setJourneys(_ items: [FocusSession]) { journeys = items }
-    func appendJourney(_ item: FocusSession) {
+    func getJourneys() -> [JourneyRecord]? { journeys }
+    func setJourneys(_ items: [JourneyRecord]) { journeys = items }
+    func appendJourney(_ item: JourneyRecord) {
         if journeys == nil { journeys = [item] } else { journeys?.append(item) }
     }
+    func clearAll() { journeys = nil; savedRoutes = nil }
 
     func getStreak() -> StreakState? { streak }
     func setStreak(_ item: StreakState) { streak = item }

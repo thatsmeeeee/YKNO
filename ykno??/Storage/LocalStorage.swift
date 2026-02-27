@@ -40,9 +40,9 @@ final class LocalStorage: StorageService, @unchecked Sendable {
         try saveJSON(existing, to: journeysURL)
     }
 
-    func fetchJourneys() async throws -> [FocusSession] {
+    func fetchJourneys() async throws -> [JourneyRecord] {
         let stored = (try? loadJSON([LocalJourney].self, from: journeysURL)) ?? []
-        return stored.map(\.focusSession)
+        return stored.map(\.journeyRecord)
     }
 
     // MARK: - Streak
@@ -69,6 +69,11 @@ final class LocalStorage: StorageService, @unchecked Sendable {
 
     func clearActiveSession() async throws {
         try? FileManager.default.removeItem(at: activeSessionURL)
+    }
+
+    func clearUserData() async throws {
+        try? FileManager.default.removeItem(at: journeysURL)
+        try? FileManager.default.removeItem(at: savedRoutesURL)
     }
 
     // MARK: - Saved Routes
@@ -125,14 +130,18 @@ private struct LocalJourney: Codable {
         finalPay = result.breakdown.finalPay
     }
 
-    var focusSession: FocusSession {
-        FocusSession(
+    var journeyRecord: JourneyRecord {
+        JourneyRecord(
             id: UUID(uuidString: id) ?? UUID(),
-            targetDuration: targetDuration,
             startDate: startDate,
+            targetDuration: targetDuration,
             plannedETA: plannedETA,
             routeID: routeID,
-            status: .completed
+            durationSec: durationSec,
+            distanceMeters: distanceMeters,
+            finalPay: finalPay,
+            streakDays: streakDays,
+            etaBand: ETABand(rawValue: etaBand) ?? .medium
         )
     }
 }

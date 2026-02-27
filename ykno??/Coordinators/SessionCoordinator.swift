@@ -57,7 +57,7 @@ final class SessionCoordinator: ObservableObject {
     @Published private(set) var isPaused: Bool = false
     @Published private(set) var completedResult: CompletionResult?
 
-    let etaOptions: [Double] = [5, 10, 15, 20, 30, 45, 60]
+    var etaOptions: [Double] { gating.etaOptions }
     @Published var targetETAMinutes: Double = 25 {
         didSet {
             if abs(oldValue - targetETAMinutes) > 0.001 {
@@ -71,6 +71,8 @@ final class SessionCoordinator: ObservableObject {
     private let routingService: RoutingService
     private let playbackEngine: RoutePlaybackEngine
     private let store: SessionStore
+    private let gating: FreemiumGating
+    private let paywallCoordinator: PaywallCoordinator
 
     private var currentSession: FocusSession?
     private var completionEligible = false
@@ -104,13 +106,17 @@ final class SessionCoordinator: ObservableObject {
         poiService: POIService,
         routingService: RoutingService,
         playbackEngine: RoutePlaybackEngine,
-        store: SessionStore
+        store: SessionStore,
+        gating: FreemiumGating,
+        paywallCoordinator: PaywallCoordinator
     ) {
         self.locationService = locationService
         self.poiService = poiService
         self.routingService = routingService
         self.playbackEngine = playbackEngine
         self.store = store
+        self.gating = gating
+        self.paywallCoordinator = paywallCoordinator
         #if DEBUG
         self.initialCameraCoordinate = fixedTestCoordinate
         #else
@@ -118,14 +124,22 @@ final class SessionCoordinator: ObservableObject {
         #endif
     }
 
+    @MainActor
     convenience init() {
         self.init(
             locationService: LocationService(),
             poiService: POIService(),
             routingService: RoutingService(),
             playbackEngine: RoutePlaybackEngine(),
-            store: SessionStore()
+            store: SessionStore(),
+            gating: FreemiumGating.shared,
+            paywallCoordinator: PaywallCoordinator.shared
         )
+        #if DEBUG
+        self.initialCameraCoordinate = fixedTestCoordinate
+        #else
+        self.initialCameraCoordinate = nil
+        #endif
     }
 
     var selectedOffer: RouteOffer? {
@@ -360,12 +374,16 @@ final class SessionCoordinator: ObservableObject {
                 showBottomPanel = true
                 teardownSession(clearPersistence: true)
             } else if snapshot.session.status == .completed {
-                stateMachine.forceSet(.completed)
+                // We cannot safely reconstruct CompletionResult yet, so avoid entering
+                // `.completed` UI (it requires `completedResult` to render).
+                stateMachine.forceSet(.idle)
                 state = stateMachine.current
-                uiPhase = .completed
-                rewardUnlocked = snapshot.completionEligible
-                statusMessage = "Previous session completed"
-                routeCoordinates = snapshot.routeCoordinates.map(\.coordinate)
+                uiPhase = .preStart
+                rewardUnlocked = false
+                completionEligible = false
+                completedResult = nil
+                routeCoordinates = []
+                statusMessage = "Previous completed session was closed. Start a new journey."
                 showBottomPanel = true
                 store.clear()
             }
@@ -416,6 +434,10 @@ final class SessionCoordinator: ObservableObject {
         session.status = .completed
         currentSession = session
 
+        // Freemium-aware reward computation
+        let journeyIndex = gating.nextJourneyIndex
+        let userTier = gating.userTier
+
         let seed   = deterministicSeed(from: offer.plan.id)
         let result = RewardEngine.shared.completeSessionAndComputeReward(
             etaSec: offer.etaSec,
@@ -423,8 +445,23 @@ final class SessionCoordinator: ObservableObject {
             category: "other",
             searchSeed: seed,
             token: offer.plan.id,
-            etaBand: offer.etaBand
+            etaBand: offer.etaBand,
+            journeyIndex: journeyIndex,
+            userTier: userTier
         )
+
+        // Record journey in gating tracker (increments daily + total counts)
+        gating.recordJourneyCompletion()
+
+        // Fire gating analytics
+        if DiminishingTier.isDiminished(journeyIndex: journeyIndex, tier: userTier) {
+            let mult = DiminishingTier.multiplier(journeyIndex: journeyIndex, tier: userTier)
+            Analytics.diminishingApplied(journeyIndex: journeyIndex, multiplier: mult)
+        }
+        if gating.isDailyLimitReached {
+            Analytics.dailyLimitReached(journeysToday: gating.journeysToday)
+        }
+
         completedResult = result
         Task {
             let storage = StorageFactory.make()
@@ -442,8 +479,14 @@ final class SessionCoordinator: ObservableObject {
             durationSec: result.durationSec,
             distanceMeters: result.distanceMeters,
             reward: result.breakdown.finalPay,
-            streakDays: result.streakDays
+            streakDays: result.streakDays,
+            userSegment: userTier.rawValue,
+            journeysToday: gating.journeysToday,
+            rewardTier: journeyIndex
         )
+
+        // Evaluate paywall after completion (wow moment / high engagement)
+        paywallCoordinator.evaluateAfterCompletion()
     }
 
     /// Called from the completion screen's "New Journey" button.
@@ -568,11 +611,8 @@ final class SessionCoordinator: ObservableObject {
                 return Array(aggregate.prefix(OfferSearchTuning.targetOfferCount))
             }
             
-            // Pokud tier 0 našel aspoň nějaké nabídky, nemusíme pokračovat na další tiery
-            if tier == 0 && aggregate.count >= 1 {
-                Self.logger.debug("gatherOffers_tier0_sufficient found \(aggregate.count) offers, skipping remaining tiers")
-                return aggregate
-            }
+            // Note: we do NOT short-circuit on tier-0 results — always try all tiers
+            // until targetOfferCount is reached so we consistently surface 3 offers.
         }
 
         Self.logger.debug("gatherOffers_complete aggregate=\(aggregate.count) tolerance=\(toleranceBands.count)")
@@ -787,7 +827,9 @@ final class SessionCoordinator: ObservableObject {
             category: "other",
             searchSeed: seed,
             token: plan.id,
-            context: .offer
+            context: .offer,
+            journeyIndex: gating.nextJourneyIndex,
+            userTier: gating.userTier
         )
 
         let jitter = Double((seed % 3) - 1)

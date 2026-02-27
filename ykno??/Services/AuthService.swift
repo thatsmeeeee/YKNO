@@ -108,6 +108,21 @@ final class AuthService: ObservableObject {
         for key in [Keys.userID, Keys.userName, Keys.userEmail, Keys.memberSince, Keys.isSignedIn] {
             defaults.removeObject(forKey: key)
         }
+
+        // Freemium + paywall state
+        let extraKeys = [
+            "freemium_user_tier", "freemium_journeys_today", "freemium_journeys_today_date",
+            "freemium_total_completed", "freemium_first_launch",
+            "paywall_last_shown_date", "paywall_last_dismiss_date", "paywall_total_impressions"
+        ]
+        for key in extraKeys { defaults.removeObject(forKey: key) }
+
+        // Journey + route data (async file delete)
+        Task { @MainActor in
+            let storage = StorageFactory.make()
+            try? await storage.clearUserData()
+        }
+
         Analytics.userSignedOut()
     }
 

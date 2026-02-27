@@ -6,7 +6,7 @@ import Foundation
 
 @MainActor
 final class MockStorage: StorageService, ObservableObject {
-    @Published var journeys: [FocusSession] = []
+    @Published var journeys: [JourneyRecord] = []
     @Published var streak: StreakState?
     @Published var activeSession: PersistedSessionSnapshot?
     @Published var savedRoutes: [RoutePlan] = []
@@ -22,10 +22,21 @@ final class MockStorage: StorageService, ObservableObject {
     // MARK: - Journey
 
     func saveJourney(_ session: FocusSession, result: CompletionResult) async throws {
-        journeys.append(session)
+        journeys.append(JourneyRecord(
+            id: session.id,
+            startDate: session.startDate,
+            targetDuration: session.targetDuration,
+            plannedETA: session.plannedETA,
+            routeID: session.routeID,
+            durationSec: result.durationSec,
+            distanceMeters: result.distanceMeters,
+            finalPay: result.breakdown.finalPay,
+            streakDays: result.streakDays,
+            etaBand: result.etaBand
+        ))
     }
 
-    func fetchJourneys() async throws -> [FocusSession] {
+    func fetchJourneys() async throws -> [JourneyRecord] {
         journeys
     }
 
@@ -53,6 +64,11 @@ final class MockStorage: StorageService, ObservableObject {
         activeSession = nil
     }
 
+    func clearUserData() async throws {
+        journeys = []
+        savedRoutes = []
+    }
+
     // MARK: - Saved Routes
 
     func saveRoute(_ route: RoutePlan) async throws {
@@ -66,51 +82,24 @@ final class MockStorage: StorageService, ObservableObject {
     // MARK: - Test Data Prefill
 
     private func prefillWithTestData() {
-        // 5 completed journeys
         let now = Date()
-        let sessions = [
-            FocusSession(
-                id: UUID(),
-                targetDuration: 30 * 60,
-                startDate: now.addingTimeInterval(-86400 * 5),
-                plannedETA: 28 * 60,
-                routeID: "route-1",
-                status: .completed
-            ),
-            FocusSession(
-                id: UUID(),
-                targetDuration: 45 * 60,
-                startDate: now.addingTimeInterval(-86400 * 4),
-                plannedETA: 42 * 60,
-                routeID: "route-2",
-                status: .completed
-            ),
-            FocusSession(
-                id: UUID(),
-                targetDuration: 20 * 60,
-                startDate: now.addingTimeInterval(-86400 * 3),
-                plannedETA: 22 * 60,
-                routeID: "route-3",
-                status: .completed
-            ),
-            FocusSession(
-                id: UUID(),
-                targetDuration: 60 * 60,
-                startDate: now.addingTimeInterval(-86400 * 2),
-                plannedETA: 58 * 60,
-                routeID: "route-4",
-                status: .completed
-            ),
-            FocusSession(
-                id: UUID(),
-                targetDuration: 35 * 60,
-                startDate: now.addingTimeInterval(-86400 * 1),
-                plannedETA: 33 * 60,
-                routeID: "route-5",
-                status: .completed
-            )
+        journeys = [
+            JourneyRecord(id: UUID(), startDate: now.addingTimeInterval(-86400 * 5),
+                          targetDuration: 30 * 60, plannedETA: 28 * 60, routeID: "route-1",
+                          durationSec: 29 * 60, distanceMeters: 4200, finalPay: 12.5, streakDays: 1, etaBand: .medium),
+            JourneyRecord(id: UUID(), startDate: now.addingTimeInterval(-86400 * 4),
+                          targetDuration: 45 * 60, plannedETA: 42 * 60, routeID: "route-2",
+                          durationSec: 44 * 60, distanceMeters: 7800, finalPay: 18.0, streakDays: 2, etaBand: .long),
+            JourneyRecord(id: UUID(), startDate: now.addingTimeInterval(-86400 * 3),
+                          targetDuration: 20 * 60, plannedETA: 22 * 60, routeID: "route-3",
+                          durationSec: 21 * 60, distanceMeters: 2600, finalPay: 9.0, streakDays: 3, etaBand: .short),
+            JourneyRecord(id: UUID(), startDate: now.addingTimeInterval(-86400 * 2),
+                          targetDuration: 60 * 60, plannedETA: 58 * 60, routeID: "route-4",
+                          durationSec: 57 * 60, distanceMeters: 11500, finalPay: 24.0, streakDays: 4, etaBand: .long),
+            JourneyRecord(id: UUID(), startDate: now.addingTimeInterval(-86400 * 1),
+                          targetDuration: 35 * 60, plannedETA: 33 * 60, routeID: "route-5",
+                          durationSec: 34 * 60, distanceMeters: 5900, finalPay: 15.5, streakDays: 5, etaBand: .medium),
         ]
-        journeys = sessions
 
         // 1 active streak (7 days)
         streak = StreakState(

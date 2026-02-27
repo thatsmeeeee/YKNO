@@ -386,6 +386,7 @@ struct CompletionView: View {
                 longSessionMultiplier: 1.08,
                 fatigueGuardMultiplier: 1.0,
                 streakMultiplier: 1.045,
+                freemiumMultiplier: 1.0,
                 finalPay: 14
             ),
             streakDays: 3,

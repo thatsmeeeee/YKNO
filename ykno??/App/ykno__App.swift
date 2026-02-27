@@ -18,6 +18,8 @@ struct ykno__App: App {
                 .environmentObject(coordinator)
                 .environmentObject(auth)
                 .environmentObject(network)
+                .environmentObject(FreemiumGating.shared)
+                .environmentObject(PaywallCoordinator.shared)
                 .task {
                     await coordinator.handleAppLaunchRecovery()
                 }

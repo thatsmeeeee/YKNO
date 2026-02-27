@@ -134,7 +134,7 @@ final class RewardEngineTests: XCTestCase {
     }
 
     func test_streakBoost_oneDay_is1Percent() {
-        // 0.015 * 1 = 0.015 → rounds to 2% (round(1.5))
+        // 0.015 * 1 = 0.015 → (1.015-1)*100 = 1.499... (floating point) → round(1.499...) = 1
         let state = StreakState(lastCompletionDay: "2025-06-01", dayStreakCount: 1)
         XCTAssertEqual(engine.streakBoostPercent(for: state), 1)
     }

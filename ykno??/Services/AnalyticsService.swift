@@ -38,9 +38,18 @@ enum Analytics {
         static let userSignedIn         = "Account.signedIn"
         static let userSignedOut        = "Account.signedOut"
 
-        // Paywall
+        // Paywall & monetization
         static let paywallShown         = "Paywall.shown"
+        static let paywallDismissed     = "Paywall.dismissed"
         static let paywallConverted     = "Paywall.converted"
+        static let upgradeStarted       = "Upgrade.started"
+        static let upgradeCompleted     = "Upgrade.completed"
+
+        // Freemium gating
+        static let dailyLimitReached        = "Gating.dailyLimitReached"
+        static let diminishingApplied       = "Gating.diminishingApplied"
+        static let sessionLengthLimitReached = "Gating.sessionLengthLimitReached"
+        static let premiumFeatureAttempt    = "Gating.premiumFeatureAttempt"
 
         // Errors
         static let errorOccurred        = "Error.occurred"
@@ -55,12 +64,15 @@ enum Analytics {
         ])
     }
 
-    static func sessionCompleted(durationSec: TimeInterval, distanceMeters: Double, reward: Double, streakDays: Int) {
+    static func sessionCompleted(durationSec: TimeInterval, distanceMeters: Double, reward: Double, streakDays: Int, userSegment: String = "free", journeysToday: Int = 1, rewardTier: Int = 1) {
         send(Signal.sessionCompleted, parameters: [
             "durationMin": "\(Int(durationSec / 60))",
             "distanceKm": String(format: "%.1f", distanceMeters / 1000),
             "reward": "\(Int(reward))",
-            "streakDays": "\(streakDays)"
+            "streakDays": "\(streakDays)",
+            "userSegment": userSegment,
+            "journeysToday": "\(journeysToday)",
+            "rewardTier": "\(rewardTier)"
         ])
     }
 
@@ -112,6 +124,50 @@ enum Analytics {
     static func paywallConverted(plan: String) {
         send(Signal.paywallConverted, parameters: ["plan": plan])
     }
+
+    // MARK: - Freemium Gating Events
+
+    static func dailyLimitReached(journeysToday: Int) {
+        send(Signal.dailyLimitReached, parameters: [
+            "journeysToday": "\(journeysToday)"
+        ])
+    }
+
+    static func diminishingApplied(journeyIndex: Int, multiplier: Double) {
+        send(Signal.diminishingApplied, parameters: [
+            "journeyIndex": "\(journeyIndex)",
+            "multiplier": String(format: "%.2f", multiplier)
+        ])
+    }
+
+    static func sessionLengthLimitReached(attemptedMinutes: Double, limitMinutes: Double) {
+        send(Signal.sessionLengthLimitReached, parameters: [
+            "attemptedMin": "\(Int(attemptedMinutes))",
+            "limitMin": "\(Int(limitMinutes))"
+        ])
+    }
+
+    static func premiumFeatureAttempt(feature: String) {
+        send(Signal.premiumFeatureAttempt, parameters: [
+            "feature": feature
+        ])
+    }
+
+    // MARK: - Paywall Extended Events
+
+    static func paywallDismissed() {
+        send(Signal.paywallDismissed)
+    }
+
+    static func upgradeStarted() {
+        send(Signal.upgradeStarted)
+    }
+
+    static func upgradeCompleted(plan: String) {
+        send(Signal.upgradeCompleted, parameters: ["plan": plan])
+    }
+
+    // MARK: - Errors
 
     static func errorOccurred(_ context: String, message: String) {
         send(Signal.errorOccurred, parameters: [

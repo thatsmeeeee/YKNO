@@ -93,8 +93,8 @@ struct AccountView: View {
             // Stats from storage
             if let journeys = try? await storage.fetchJourneys() {
                 totalJourneys = journeys.count
-                totalFocusSeconds = journeys.reduce(0) { $0 + $1.targetDuration }
-                totalRewards = journeys.count   // 1 reward per completed journey
+                totalFocusSeconds = journeys.reduce(0) { $0 + $1.durationSec }
+                totalRewards = Int(journeys.reduce(0.0) { $0 + $1.finalPay }.rounded())
             }
 
             // Streak from RewardEngine (local UserDefaults — always available)

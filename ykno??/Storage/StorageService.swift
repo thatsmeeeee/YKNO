@@ -5,7 +5,8 @@ import Foundation
 protocol StorageService: Sendable {
     // MARK: - Journey (completed sessions)
     func saveJourney(_ session: FocusSession, result: CompletionResult) async throws
-    func fetchJourneys() async throws -> [FocusSession]
+    func fetchJourneys() async throws -> [JourneyRecord]
+    func clearUserData() async throws
 
     // MARK: - Streak
     func saveStreak(_ streak: StreakState) async throws

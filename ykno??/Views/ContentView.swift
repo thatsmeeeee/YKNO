@@ -6,9 +6,23 @@ struct ContentView: View {
     @EnvironmentObject private var coordinator: SessionCoordinator
     @EnvironmentObject private var auth: AuthService
     @EnvironmentObject private var network: NetworkMonitor
+    @EnvironmentObject private var gating: FreemiumGating
+    @EnvironmentObject private var paywall: PaywallCoordinator
     @State private var showPauseMenu = false
-    @State private var showAccount = false
+    @State private var activeSheet: ActiveSheet?
     @State private var panelHeight: CGFloat = 360
+
+    private enum ActiveSheet: Identifiable {
+        case account
+        case paywall
+        
+        var id: Int {
+            switch self {
+            case .account: return 0
+            case .paywall: return 1
+            }
+        }
+    }
 
     private struct PanelHeightKey: PreferenceKey {
         static var defaultValue: CGFloat = 0
@@ -79,7 +93,7 @@ struct ContentView: View {
                 CompletionView(
                     result: result,
                     onNewJourney: { coordinator.resetToIdle() },
-                    onViewHistory: { showAccount = true }
+                    onViewHistory: { activeSheet = .account }
                 )
                 .transition(.opacity)
                 .zIndex(5)
@@ -219,7 +233,53 @@ struct ContentView: View {
         }
         .onPreferenceChange(PanelHeightKey.self) { panelHeight = $0 }
         .onAppear { Analytics.screenViewed("Home") }
-        .sheet(isPresented: $showAccount) { AccountView().environmentObject(auth) }
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .account:
+                AccountView().environmentObject(auth)
+            case .paywall:
+                PaywallSheet(
+                    copy: paywall.currentCopy ?? PaywallCopy.variants[0],
+                    onDismiss: {
+                        paywall.recordDismiss()
+                        activeSheet = nil
+                    },
+                    onUpgrade: { paywall.recordUpgradeStarted() }
+                )
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+            }
+        }
+        .onChange(of: coordinator.targetETAMinutes) { _, newValue in
+            // Check minimum bound for free users
+            if !gating.isPremium && newValue < FreemiumLimits.freeMinSessionMinutes {
+                coordinator.targetETAMinutes = FreemiumLimits.freeMinSessionMinutes
+                return
+            }
+            
+            if gating.isSessionLengthLimited(etaMinutes: newValue) {
+                Analytics.sessionLengthLimitReached(
+                    attemptedMinutes: newValue,
+                    limitMinutes: FreemiumLimits.freeMaxSessionMinutes
+                )
+                Analytics.premiumFeatureAttempt(feature: "longer_session")
+                paywall.evaluatePremiumAttempt()
+                // Clamp back to free max
+                coordinator.targetETAMinutes = FreemiumLimits.freeMaxSessionMinutes
+            }
+        }
+        .onChange(of: paywall.shouldShowPaywall) { _, shouldShow in
+            if shouldShow {
+                activeSheet = .paywall
+            } else if case .paywall = activeSheet {
+                activeSheet = nil
+            }
+        }
+        .onChange(of: activeSheet) { _, newSheet in
+            if newSheet != .paywall && paywall.shouldShowPaywall {
+                paywall.shouldShowPaywall = false
+            }
+        }
         .ignoresSafeArea(edges: .bottom)
     }
 
@@ -499,7 +559,14 @@ struct ContentView: View {
 @MainActor
 private struct ContentViewPreviewHost: View {
     @StateObject private var coordinator = SessionCoordinator()
-    var body: some View { ContentView().environmentObject(coordinator) }
+    @StateObject private var gating = FreemiumGating.shared
+    @StateObject private var paywall = PaywallCoordinator.shared
+    var body: some View {
+        ContentView()
+            .environmentObject(coordinator)
+            .environmentObject(gating)
+            .environmentObject(paywall)
+    }
 }
 
 #Preview { ContentViewPreviewHost() }
