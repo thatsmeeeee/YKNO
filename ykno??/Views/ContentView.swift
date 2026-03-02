@@ -101,7 +101,7 @@ struct ContentView: View {
 
             // Loading veil
             if coordinator.isStartLoading || coordinator.uiPhase == .starting {
-                loadingOverlay
+                LoadingOverlay()
                     .transition(.opacity)
             }
         }
@@ -165,7 +165,7 @@ struct ContentView: View {
                     }
 
                     // Account button
-                    Button { showAccount = true } label: {
+                    Button { activeSheet = .account } label: {
                         Image(systemName: "person.circle.fill")
                             .font(.system(size: 22))
                             .foregroundColor(DS.labelDim)
@@ -177,12 +177,14 @@ struct ContentView: View {
                     .foregroundColor(DS.labelDim)
                     .lineLimit(2)
 
-                PremiumETASlider(
-                    value: $coordinator.targetETAMinutes,
-                    range: coordinator.etaOptions.first!...coordinator.etaOptions.last!,
-                    etaOptions: coordinator.etaOptions,
-                    isDisabled: isRunningOrPreparing || coordinator.isStartLoading || coordinator.isOffersLoading
-                )
+                if let minEta = coordinator.etaOptions.first, let maxEta = coordinator.etaOptions.last {
+                    PremiumETASlider(
+                        value: $coordinator.targetETAMinutes,
+                        range: minEta...maxEta,
+                        etaOptions: coordinator.etaOptions,
+                        isDisabled: isRunningOrPreparing || coordinator.isStartLoading || coordinator.isOffersLoading
+                    )
+                }
 
                 if !coordinator.routeOffers.isEmpty {
                     VStack(spacing: 6) {
@@ -302,7 +304,7 @@ struct ContentView: View {
             if coordinator.isPaused {
                 VStack {
                     Spacer()
-                    pausedCard
+                    PausedCard()
                     Spacer()
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -359,59 +361,7 @@ struct ContentView: View {
         .onChange(of: coordinator.state) { _, _ in showPauseMenu = false }
     }
 
-    // MARK: – Paused card
-    private var pausedCard: some View {
-        VStack(spacing: 22) {
-            VStack(spacing: 8) {
-                Image(systemName: "pause.circle.fill")
-                    .font(.system(size: 42))
-                    .foregroundColor(DS.accent)
-                Text("PAUSED")
-                    .font(.system(size: 11, weight: .bold))
-                    .tracking(4)
-                    .foregroundColor(DS.accent)
-            }
 
-            VStack(spacing: 10) {
-                // Resume
-                Button { coordinator.togglePause() } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                        Text("Resume")
-                            .font(.system(size: 16, weight: .semibold))
-                    }
-                    .foregroundColor(DS.bg)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
-                    .background(DS.accent)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-
-                // Back to menu
-                Button { coordinator.stopSession(userInitiated: true) } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "arrow.left")
-                            .font(.system(size: 14, weight: .semibold))
-                        Text("Back to Menu")
-                            .font(.system(size: 16, weight: .semibold))
-                    }
-                    .foregroundColor(DS.danger)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
-                    .background(DS.danger.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(DS.danger.opacity(0.35), lineWidth: 0.5)
-                    )
-                }
-            }
-        }
-        .padding(24)
-        .glassCard(cornerRadius: 22)
-        .padding(.horizontal, 32)
-    }
 
     // ───────────────────────────────────────────────────────────────
     // MARK: – Bottom HUD
@@ -509,26 +459,6 @@ struct ContentView: View {
         .ignoresSafeArea(edges: .bottom)
     }
 
-    // ───────────────────────────────────────────────────────────────
-    // MARK: – Loading overlay
-    // ───────────────────────────────────────────────────────────────
-
-    private var loadingOverlay: some View {
-        ZStack {
-            Color.black.opacity(0.5).ignoresSafeArea()
-            VStack(spacing: 16) {
-                ProgressView()
-                    .progressViewStyle(.circular)
-                    .tint(DS.accent)
-                    .scaleEffect(1.2)
-                Text(coordinator.isOffersLoading ? "Finding routes…" : "Preparing journey…")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(DS.label)
-            }
-            .padding(28)
-            .glassCard(cornerRadius: 20)
-        }
-    }
 
     // ───────────────────────────────────────────────────────────────
     // MARK: – Helpers
@@ -570,3 +500,86 @@ private struct ContentViewPreviewHost: View {
 }
 
 #Preview { ContentViewPreviewHost() }
+
+// MARK: – Extracted Components
+
+@MainActor
+struct PausedCard: View {
+    @EnvironmentObject private var coordinator: SessionCoordinator
+
+    var body: some View {
+        VStack(spacing: 22) {
+            VStack(spacing: 8) {
+                Image(systemName: "pause.circle.fill")
+                    .font(.system(size: 42))
+                    .foregroundColor(DS.accent)
+                Text("PAUSED")
+                    .font(.system(size: 11, weight: .bold))
+                    .tracking(4)
+                    .foregroundColor(DS.accent)
+            }
+
+            VStack(spacing: 10) {
+                // Resume
+                Button { coordinator.togglePause() } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                        Text("Resume")
+                            .font(.system(size: 16, weight: .semibold))
+                    }
+                    .foregroundColor(DS.bg)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(DS.accent)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+
+                // Back to menu
+                Button { coordinator.stopSession(userInitiated: true) } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "arrow.left")
+                            .font(.system(size: 14, weight: .semibold))
+                        Text("Back to Menu")
+                            .font(.system(size: 16, weight: .semibold))
+                    }
+                    .foregroundColor(DS.danger)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(DS.danger.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(DS.danger.opacity(0.35), lineWidth: 0.5)
+                    )
+                }
+            }
+        }
+        .padding(24)
+        .glassCard(cornerRadius: 22)
+        .padding(.horizontal, 32)
+    }
+}
+
+@MainActor
+struct LoadingOverlay: View {
+    @EnvironmentObject private var coordinator: SessionCoordinator
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.5).ignoresSafeArea()
+            VStack(spacing: 16) {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .tint(DS.accent)
+                    .scaleEffect(1.2)
+                Text(coordinator.isOffersLoading ? "Finding routes…" : "Preparing journey…")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(DS.label)
+            }
+            .padding(28)
+            .glassCard(cornerRadius: 20)
+        }
+    }
+}
+
