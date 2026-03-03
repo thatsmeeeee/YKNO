@@ -151,7 +151,7 @@ final class SessionCoordinator: ObservableObject {
         guard !isOffersLoading else { return }
         guard !isStartLoading else { return }
         guard state == .idle || state == .completed || state == .aborted || state == .failed else {
-            statusMessage = SessionError.alreadyActive.localizedDescription
+            statusMessage = SessionError.alreadyActive.presentation.message
             return
         }
 
@@ -253,7 +253,7 @@ final class SessionCoordinator: ObservableObject {
         guard !isStartLoading else { return }
         guard !isOffersLoading else { return }
         guard let offer = selectedOffer else {
-            statusMessage = SessionError.noSelectedOffer.localizedDescription
+            statusMessage = SessionError.noSelectedOffer.presentation.message
             return
         }
 
@@ -313,7 +313,7 @@ final class SessionCoordinator: ObservableObject {
             setState(nextState)
             uiPhase = error is CancellationError ? .preStart : .failed
             showBottomPanel = true
-            statusMessage = error is CancellationError ? UIStrings.Session.sessionCancelled : error.localizedDescription
+            statusMessage = error is CancellationError ? UIStrings.Session.sessionCancelled : error.presentation.message
             teardownSession(clearPersistence: true)
         }
     }

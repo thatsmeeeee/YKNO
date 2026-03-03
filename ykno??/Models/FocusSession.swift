@@ -134,7 +134,7 @@ struct SessionStateMachine {
 
 /// Single error enum for all session failure paths.
 /// Replaces the old `SessionCoordinatorError` and adds location/routing variants.
-enum SessionError: LocalizedError {
+enum SessionError: LocalizedError, ErrorPresentable {
     case locationDenied
     case locationTimeout
     case noOffersFound
@@ -159,6 +159,53 @@ enum SessionError: LocalizedError {
             return "Choose a route before starting."
         case .searchTimeout:
             return "Route search is taking too long. Please try again."
+        }
+    }
+
+    var presentation: ErrorPresentation {
+        switch self {
+        case .locationDenied:
+            return ErrorPresentation(
+                title: "Location unavailable",
+                message: "Location access is denied.",
+                recoverySuggestion: "Enable location permissions in Settings and try again."
+            )
+        case .locationTimeout:
+            return ErrorPresentation(
+                title: "Location timeout",
+                message: "We could not get your current location in time.",
+                recoverySuggestion: "Check signal and try again."
+            )
+        case .noOffersFound:
+            return ErrorPresentation(
+                title: "No offers found",
+                message: "No routes matched your selected ETA.",
+                recoverySuggestion: "Try a different ETA."
+            )
+        case .routingFailed:
+            return ErrorPresentation(
+                title: "Routing failed",
+                message: "We could not calculate a route right now.",
+                recoverySuggestion: "Please try again in a moment."
+            )
+        case .alreadyActive:
+            return ErrorPresentation(
+                title: "Session already active",
+                message: "A focus session is already in progress.",
+                recoverySuggestion: "Stop the current session before starting a new one."
+            )
+        case .noSelectedOffer:
+            return ErrorPresentation(
+                title: "No offer selected",
+                message: "Choose a route offer before starting.",
+                recoverySuggestion: "Select one offer and tap Start."
+            )
+        case .searchTimeout:
+            return ErrorPresentation(
+                title: "Search timeout",
+                message: "Route search took too long.",
+                recoverySuggestion: "Please try again."
+            )
         }
     }
 }

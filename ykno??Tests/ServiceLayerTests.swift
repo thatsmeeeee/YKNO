@@ -31,4 +31,11 @@ final class ServiceLayerTests: XCTestCase {
         XCTAssertEqual(presentation.title, "Something went wrong")
         XCTAssertEqual(presentation.message, "Sample failure")
     }
+
+    func test_sessionErrorPresentation_forNoSelectedOffer() {
+        let presentation = SessionError.noSelectedOffer.presentation
+        XCTAssertEqual(presentation.title, "No offer selected")
+        XCTAssertEqual(presentation.message, "Choose a route offer before starting.")
+        XCTAssertNotNil(presentation.recoverySuggestion)
+    }
 }
