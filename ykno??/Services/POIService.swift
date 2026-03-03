@@ -3,30 +3,102 @@ import Foundation
 @preconcurrency import MapKit
 import os
 
-enum POIServiceError: LocalizedError {
+enum POIServiceErrorExtended: LocalizedError, ErrorPresentable {
     case noResults
+    case requestFailed(String)
+    case invalidInput
+    case rateLimited
 
     var errorDescription: String? {
         switch self {
         case .noResults:
             return "No suitable nearby destination found."
+        case let .requestFailed(message):
+            return "POI search failed: \(message)"
+        case .invalidInput:
+            return "POI search input is invalid."
+        case .rateLimited:
+            return "POI search is temporarily rate limited."
+        }
+    }
+
+    var presentation: ErrorPresentation {
+        switch self {
+        case .noResults:
+            return ErrorPresentation(
+                title: "No destinations found",
+                message: "No suitable nearby destination found.",
+                recoverySuggestion: "Try another ETA or move to a busier area."
+            )
+        case let .requestFailed(message):
+            return ErrorPresentation(
+                title: "Search failed",
+                message: message,
+                recoverySuggestion: "Try again in a moment."
+            )
+        case .invalidInput:
+            return ErrorPresentation(
+                title: "Invalid search",
+                message: "The search request is invalid."
+            )
+        case .rateLimited:
+            return ErrorPresentation(
+                title: "Too many requests",
+                message: "Destination search is temporarily limited.",
+                recoverySuggestion: "Wait a bit and retry."
+            )
         }
     }
 }
 
+typealias POIServiceError = POIServiceErrorExtended
+
 private let logger = Logger(subsystem: "com.ykno.focus", category: "POIService")
 
-struct POICandidate {
+struct POICandidate: Sendable {
     let name: String
     let coordinate: CLLocationCoordinate2D
     let distance: CLLocationDistance
 }
 
-final class POIService {
+private struct POICacheKey: Hashable {
+    let latitudeBucket: Int
+    let longitudeBucket: Int
+    let maxResults: Int
+    let targetDurationBucket: Int
+    let tier: Int
+}
+
+private actor POICandidateCache {
+    struct Entry {
+        let candidates: [POICandidate]
+        let expiry: Date
+    }
+
+    private var storage: [POICacheKey: Entry] = [:]
+
+    func value(for key: POICacheKey) -> [POICandidate]? {
+        guard let entry = storage[key] else { return nil }
+        if entry.expiry < Date() {
+            storage.removeValue(forKey: key)
+            return nil
+        }
+        return entry.candidates
+    }
+
+    func set(_ candidates: [POICandidate], for key: POICacheKey, ttl: TimeInterval) {
+        storage[key] = Entry(candidates: candidates, expiry: Date().addingTimeInterval(ttl))
+    }
+}
+
+final class POIService: POIServicing {
     private struct SearchConfig {
         let poiRadius: CLLocationDistance
         let keywordSpan: CLLocationDegrees
     }
+
+    private let cache = POICandidateCache()
+    private let cacheTTL: TimeInterval = 600
 
     func findCandidates(
         around location: CLLocation,
@@ -34,6 +106,13 @@ final class POIService {
         targetDuration: TimeInterval,
         tier: Int
     ) async throws -> [POICandidate] {
+        let searchStart = Date()
+        let key = cacheKey(for: location.coordinate, maxResults: maxResults, targetDuration: targetDuration, tier: tier)
+        if let cached = await cache.value(for: key) {
+            logger.info("poi_search cache_hit count=\(cached.count) tier=\(tier)")
+            return cached
+        }
+
         let configs = searchConfigs(for: targetDuration)
         let clampedTier = min(max(tier, 0), configs.count - 1)
         let config = configs[clampedTier]
@@ -99,8 +178,26 @@ final class POIService {
         }
 
         let result = Array(candidates.prefix(maxResults))
+        await cache.set(result, for: key, ttl: cacheTTL)
+        let elapsedMs = Date().timeIntervalSince(searchStart) * 1_000
+        logger.info("poi_search completed ms=\(elapsedMs, format: .fixed(precision: 1)) results=\(result.count) tier=\(tier)")
         logger.debug("final candidates=\(result.count) maxResults=\(maxResults)")
         return result
+    }
+
+    private func cacheKey(
+        for coordinate: CLLocationCoordinate2D,
+        maxResults: Int,
+        targetDuration: TimeInterval,
+        tier: Int
+    ) -> POICacheKey {
+        POICacheKey(
+            latitudeBucket: Int((coordinate.latitude * 500).rounded()),   // ~220 m buckets
+            longitudeBucket: Int((coordinate.longitude * 500).rounded()),
+            maxResults: maxResults,
+            targetDurationBucket: Int((targetDuration / 60).rounded()),
+            tier: tier
+        )
     }
 
     private func searchConfigs(for targetDuration: TimeInterval) -> [SearchConfig] {
