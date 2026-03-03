@@ -6,7 +6,7 @@ import SwiftUI
 struct AccountView: View {
     @Environment(\.dismiss) private var dismiss
 
-    @EnvironmentObject private var auth: AuthService
+    @Environment(\.authService) private var auth
     @State private var showDeleteConfirm = false
 
     // Storage mode

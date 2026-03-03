@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 struct ContentView: View {
     @EnvironmentObject private var coordinator: SessionCoordinator
-    @EnvironmentObject private var auth: AuthService
+    @Environment(\.authService) private var auth
     @EnvironmentObject private var network: NetworkMonitor
     @EnvironmentObject private var gating: FreemiumGating
     @EnvironmentObject private var paywall: PaywallCoordinator
@@ -248,7 +248,7 @@ struct ContentView: View {
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
             case .account:
-                AccountView().environmentObject(auth)
+                AccountView().environment(\.authService, auth)
             case .paywall:
                 PaywallSheet(
                     copy: paywall.currentCopy ?? PaywallCopy.variants[0],

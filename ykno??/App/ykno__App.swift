@@ -15,8 +15,8 @@ struct ykno__App: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .environment(\.authService, auth)
                 .environmentObject(coordinator)
-                .environmentObject(auth)
                 .environmentObject(network)
                 .environmentObject(FreemiumGating.shared)
                 .environmentObject(PaywallCoordinator.shared)
