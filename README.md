@@ -1,36 +1,47 @@
 # YKNO
 
-A premium focus and route-based experience app built in Swift.
+Premium focus + route simulation app built in SwiftUI.
 
-## Features
+## Quick Start
 
-- Focus sessions with state machine coordination
-- Route playback and navigation
-- CloudKit and local storage
-- Premium paywall and rewards system
-- Analytics integration
-- Location services
+1. Open `ykno??.xcodeproj` in Xcode.
+2. Select the `ykno??` scheme.
+3. Run on iOS Simulator (iOS 18+ recommended).
+4. Open `Account` and sign in with Apple if auth flows need testing.
+
+## Onboarding Checklist
+
+1. Read architecture docs:
+   - `Architecture.md`
+   - `Services.md`
+2. Inspect `SessionCoordinator` flow for startup and active session lifecycle.
+3. Review service contracts in `ykno??/Services/ServiceProtocols.swift`.
+4. Run unit tests before making changes.
+5. For service changes, update:
+   - concrete service implementation
+   - corresponding test mocks
+   - relevant documentation
 
 ## Project Structure
 
-- **App**: Main app entry point
-- **Coordinators**: Session coordination and navigation flow
-- **Services**: Analytics, auth, location, network, POI, routing
-- **Storage**: CloudKit, local storage, and factory patterns
-- **Views**: UI components (map, content, account, paywall)
-- **Monetization**: Premium gating and paywall logic
-- **Rewards**: Reward engine system
-- **Design**: Premium design system
-- **Models**: Data models (FocusSession, etc.)
-- **Configuration**: App tuning settings
+- `ykno??/App`: app entry and root environment wiring.
+- `ykno??/Coordinators`: session orchestration and state transitions.
+- `ykno??/Services`: auth, location, POI, routing, analytics, network.
+- `ykno??/Storage`: local/cloud abstractions and persistence.
+- `ykno??/Views`: SwiftUI screens and overlays.
+- `ykno??/Models`: domain models and shared error presentation.
+- `ykno??Tests`: unit tests and service mocks.
 
-## Testing
+## Commands
 
-Run tests via Xcode or:
+Run tests:
+
 ```bash
-xcodebuild test
+xcodebuild test -scheme "ykno??" -destination 'platform=iOS Simulator,name=iPhone 16'
 ```
 
-## Development
+## Notes
 
-This project uses Swift Package Manager for dependencies and follows iOS app architecture patterns with coordinators and service layers.
+- `AuthService` stores sensitive identifiers in Keychain.
+- Service layers use in-memory TTL caches for performance.
+- User-facing errors are standardized via `ErrorPresentation`.

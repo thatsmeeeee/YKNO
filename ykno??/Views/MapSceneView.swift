@@ -25,12 +25,23 @@ struct MapSceneView: UIViewRepresentable {
         mapView.showsCompass = false
         mapView.showsScale = false
         mapView.showsUserLocation = true
+        mapView.isAccessibilityElement = true
+        mapView.accessibilityLabel = "Journey map"
+        mapView.accessibilityHint = "Shows your route, destination suggestions, and live journey progress."
         mapView.delegate = context.coordinator
         context.coordinator.attach(to: mapView)
         return mapView
     }
 
     func updateUIView(_ mapView: MKMapView, context: Context) {
+        if playbackFrame != nil {
+            mapView.accessibilityValue = "Active journey in progress"
+        } else if !previewRouteCoordinates.isEmpty {
+            mapView.accessibilityValue = "Preview route available"
+        } else {
+            mapView.accessibilityValue = "Map ready"
+        }
+
         if context.coordinator.resetToken != resetToken {
             context.coordinator.resetToken = resetToken
             context.coordinator.reset()

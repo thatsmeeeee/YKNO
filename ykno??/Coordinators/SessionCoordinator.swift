@@ -40,7 +40,7 @@ final class SessionCoordinator: ObservableObject {
     let useFixedTestStart: Bool = false
     let fixedTestCoordinate: CLLocationCoordinate2D? = nil
     #endif
-    @Published private(set) var statusMessage: String = "Ready"
+    @Published private(set) var statusMessage: String = UIStrings.Session.ready
     @Published private(set) var suggestedDestinations: [String] = []
     @Published private(set) var suggestedPlaces: [SuggestedPlace] = []
     @Published private(set) var routeCoordinates: [CLLocationCoordinate2D] = []
@@ -66,9 +66,9 @@ final class SessionCoordinator: ObservableObject {
         }
     }
 
-    private let locationService: LocationService
-    private let poiService: POIService
-    private let routingService: RoutingService
+    private let locationService: LocationServicing
+    private let poiService: POIServicing
+    private let routingService: RoutingServicing
     private let playbackEngine: RoutePlaybackEngine
     private let store: SessionStore
     private let gating: FreemiumGating
@@ -102,9 +102,9 @@ final class SessionCoordinator: ObservableObject {
     private var panelAutoHideTask: Task<Void, Never>?
 
     init(
-        locationService: LocationService,
-        poiService: POIService,
-        routingService: RoutingService,
+        locationService: LocationServicing,
+        poiService: POIServicing,
+        routingService: RoutingServicing,
         playbackEngine: RoutePlaybackEngine,
         store: SessionStore,
         gating: FreemiumGating,
@@ -170,7 +170,7 @@ final class SessionCoordinator: ObservableObject {
             setState(.idle)
             uiPhase = .preStart
             showBottomPanel = true
-            statusMessage = "Select an offer and tap Start"
+            statusMessage = UIStrings.Session.selectOfferAndStart
             Self.logger.info("offer_cache_hit eta=\(cacheKey)min count=\(cached.count)")
             return
         }
@@ -179,7 +179,7 @@ final class SessionCoordinator: ObservableObject {
         showBottomPanel = true
         uiPhase = .starting
         setState(.preparing)
-        statusMessage = "Searching offers..."
+        statusMessage = UIStrings.Session.searchingOffers
         rewardUnlocked = false
         completionEligible = false
         progress = 0
@@ -219,9 +219,9 @@ final class SessionCoordinator: ObservableObject {
             setState(.idle)
             uiPhase = .preStart
             if selected.count >= OfferSearchTuning.targetOfferCount {
-                statusMessage = "Select an offer and tap Start"
+                statusMessage = UIStrings.Session.selectOfferAndStart
             } else {
-                statusMessage = "Found \(selected.count) matching offer\(selected.count == 1 ? "" : "s"). Adjust ETA for more options."
+                statusMessage = UIStrings.Session.foundOffers(selected.count)
             }
             let etaList = selected.map { Int(($0.etaSec / 60).rounded()) }.map(String.init).joined(separator: ",")
             Self.logger.info("offer_search_success count=\(selected.count) etas_min=[\(etaList)]")
@@ -232,7 +232,7 @@ final class SessionCoordinator: ObservableObject {
             uiPhase = .preStart
             showBottomPanel = true
             setState(.failed)
-            statusMessage = "No matching offers found for this ETA. Try changing ETA."
+            statusMessage = UIStrings.Session.noOffersForETA
             routeOffers = []
             selectedOfferID = nil
             selectedOfferRouteCoordinates = []
@@ -245,7 +245,7 @@ final class SessionCoordinator: ObservableObject {
         guard let offer = routeOffers.first(where: { $0.id == id }) else { return }
         selectedOfferID = offer.id
         selectedOfferRouteCoordinates = offer.plan.coordinates
-        statusMessage = "Selected \(offer.plan.destinationName)"
+        statusMessage = UIStrings.Session.selectedDestination(offer.plan.destinationName)
         Analytics.offerSelected(etaMinutes: offer.etaSec / 60, etaBand: offer.etaBand.rawValue)
     }
 
@@ -262,7 +262,7 @@ final class SessionCoordinator: ObservableObject {
         showBottomPanel = true
         uiPhase = .starting
         setState(.preparing)
-        statusMessage = "Preparing route..."
+        statusMessage = UIStrings.Session.preparingRoute
 
         do {
             try Task.checkCancellation()
@@ -300,7 +300,7 @@ final class SessionCoordinator: ObservableObject {
             isStartLoading = false
             setState(.running)
             uiPhase = .runningInfo
-            statusMessage = "Focus session running"
+            statusMessage = UIStrings.Session.focusRunning
             cameraTransitionToken = UUID()
             persistSnapshot(force: true)
             startDisplayLoop()
@@ -313,7 +313,7 @@ final class SessionCoordinator: ObservableObject {
             setState(nextState)
             uiPhase = error is CancellationError ? .preStart : .failed
             showBottomPanel = true
-            statusMessage = error is CancellationError ? "Session cancelled" : error.localizedDescription
+            statusMessage = error is CancellationError ? UIStrings.Session.sessionCancelled : error.localizedDescription
             teardownSession(clearPersistence: true)
         }
     }
@@ -331,12 +331,12 @@ final class SessionCoordinator: ObservableObject {
         if isPaused {
             playbackEngine.resume()
             isPaused = false
-            statusMessage = "Focus session running"
+            statusMessage = UIStrings.Session.focusRunning
             Analytics.sessionResumed()
         } else {
             playbackEngine.pause()
             isPaused = true
-            statusMessage = "Session paused"
+            statusMessage = UIStrings.Session.sessionPaused
             Analytics.sessionPaused()
         }
     }
@@ -348,7 +348,7 @@ final class SessionCoordinator: ObservableObject {
 
         isPaused = false
         setState(.aborted)
-        statusMessage = userInitiated ? "Session stopped" : "Session aborted"
+        statusMessage = userInitiated ? UIStrings.Session.sessionStopped : UIStrings.Session.sessionAborted
         rewardUnlocked = false
         completionEligible = false
         isStartLoading = false
@@ -366,7 +366,7 @@ final class SessionCoordinator: ObservableObject {
                 stateMachine.forceSet(.aborted)
                 state = stateMachine.current
                 uiPhase = .preStart
-                statusMessage = "Previous session was stopped after app close"
+                statusMessage = UIStrings.Session.previousSessionStoppedAfterClose
                 rewardUnlocked = false
                 completionEligible = false
                 isStartLoading = false
@@ -383,7 +383,7 @@ final class SessionCoordinator: ObservableObject {
                 completionEligible = false
                 completedResult = nil
                 routeCoordinates = []
-                statusMessage = "Previous completed session was closed. Start a new journey."
+                statusMessage = UIStrings.Session.previousCompletedSessionClosed
                 showBottomPanel = true
                 store.clear()
             }
@@ -397,7 +397,7 @@ final class SessionCoordinator: ObservableObject {
             stateMachine.forceSet(.aborted)
             state = stateMachine.current
             uiPhase = .preStart
-            statusMessage = "Session from another device was stopped"
+            statusMessage = UIStrings.Session.sessionFromAnotherDeviceStopped
             rewardUnlocked = false
             completionEligible = false
             isStartLoading = false
@@ -469,7 +469,7 @@ final class SessionCoordinator: ObservableObject {
         }
         setState(.completed)
         uiPhase = .completed
-        statusMessage = "Arrived. Reward unlocked"
+        statusMessage = UIStrings.Session.arrivedRewardUnlocked
         rewardUnlocked = true
         isStartLoading = false
         showBottomPanel = true
@@ -511,7 +511,7 @@ final class SessionCoordinator: ObservableObject {
         initialCameraCoordinate = useFixedTestStart ? fixedTestCoordinate : nil
         resetToken          = UUID()
         cameraTransitionToken = UUID()
-        statusMessage       = "Ready"
+        statusMessage       = UIStrings.Session.ready
         
         cancelPanelAutoHide()
         stopDisplayLoop()
@@ -529,11 +529,11 @@ final class SessionCoordinator: ObservableObject {
     private func resolveSourceLocation() async throws -> CLLocation {
         #if DEBUG
         if useFixedTestStart, let fixedTestCoordinate {
-            statusMessage = "Using Prague test starting point..."
+            statusMessage = UIStrings.Session.testPragueStart
             return CLLocation(latitude: fixedTestCoordinate.latitude, longitude: fixedTestCoordinate.longitude)
         }
         #endif
-        return try await locationService.currentLocation()
+        return try await locationService.currentLocation(timeout: 8)
     }
 
     private func gatherOffers(
@@ -549,7 +549,7 @@ final class SessionCoordinator: ObservableObject {
             guard isCurrentStartAttempt(attemptToken) else { return [] }
             
             let tierLabel = tier == 0 ? "Nearby" : tier == 1 ? "Wider area" : "Extended area"
-            statusMessage = "Searching \(tierLabel.lowercased())…"
+            statusMessage = UIStrings.Session.searchingTier(tierLabel)
             Self.logger.debug("gatherOffers_tier_start tier=\(tier) targetDur=\(Int(targetDuration))sec")
             let candidates = try await poiService.findCandidates(
                 around: sourceLocation,
@@ -944,7 +944,7 @@ final class SessionCoordinator: ObservableObject {
 
         playbackFrame = frame
         progress = frame.progress
-        statusMessage = "Driving to \(destinationName)"
+        statusMessage = UIStrings.Session.drivingTo(destinationName)
         if frame.progress >= 1 {
             markCompletedIfEligible()
         } else {
@@ -960,7 +960,7 @@ final class SessionCoordinator: ObservableObject {
             selectedOfferRouteCoordinates = []
             suggestedDestinations = []
             suggestedPlaces = []
-            statusMessage = "ETA changed. Tap Find Routes again."
+            statusMessage = UIStrings.Session.etaChangedRefind
         }
     }
 
@@ -970,10 +970,10 @@ final class SessionCoordinator: ObservableObject {
         setState(.failed)
         uiPhase = .failed
         showBottomPanel = true
-        statusMessage = error.localizedDescription
+        statusMessage = error.presentation.message
         cancelPanelAutoHide()
         teardownSession(clearPersistence: true)
-        Analytics.errorOccurred("session", message: error.localizedDescription)
+        Analytics.errorOccurred("session", message: error.presentation.message)
     }
 
     private func beginStartAttempt() -> UInt64 {

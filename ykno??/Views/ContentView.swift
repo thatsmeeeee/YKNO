@@ -75,6 +75,8 @@ struct ContentView: View {
                 previewBottomInset: panelHeight
             )
             .ignoresSafeArea()
+            .accessibilityLabel("Journey map")
+            .accessibilityHint("Displays route previews and active journey progress on the map.")
 
             // Pre-start: flat dark overlay, no glass cards, smooth gradient
             if coordinator.uiPhase != .runningInfo && coordinator.uiPhase != .completed {
@@ -170,6 +172,8 @@ struct ContentView: View {
                             .font(.system(size: 22))
                             .foregroundColor(DS.labelDim)
                     }
+                    .accessibilityLabel("Open account")
+                    .accessibilityHint("Opens your profile and sign in settings.")
                 }
 
                 Text(coordinator.statusMessage)
@@ -208,18 +212,24 @@ struct ContentView: View {
                         title: coordinator.isOffersLoading ? "Searching…" : "Find Routes",
                         isDisabled: isRunningOrPreparing || coordinator.isStartLoading || coordinator.isOffersLoading
                     ) { Task { await coordinator.loadRouteOffers() } }
+                    .accessibilityLabel("Find routes")
+                    .accessibilityHint("Searches available routes for the selected ETA.")
 
                     PremiumPrimaryButton(
                         title: "Start Journey",
                         isLoading: coordinator.isStartLoading,
                         isDisabled: isRunningOrPreparing || coordinator.selectedOffer == nil
                     ) { Task { await coordinator.startSelectedOffer() } }
+                    .accessibilityLabel("Start journey")
+                    .accessibilityHint("Starts focus journey for the selected route.")
                 }
 
                 if coordinator.uiPhase == .completed || coordinator.uiPhase == .failed {
                     PremiumSecondaryButton(title: "New Journey", isDisabled: false) {
                         Task { await coordinator.loadRouteOffers() }
                     }
+                    .accessibilityLabel("New journey")
+                    .accessibilityHint("Resets and searches for a new route.")
                 }
             }
             .padding(.horizontal, 20)
@@ -329,6 +339,8 @@ struct ContentView: View {
                             .background(.ultraThinMaterial, in: Capsule())
                             .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.5))
                         }
+                        .accessibilityLabel("Pause journey")
+                        .accessibilityHint("Pauses the active focus journey.")
                         Button {
                             withAnimation { showPauseMenu = false }
                             coordinator.stopSession(userInitiated: true)
@@ -342,6 +354,8 @@ struct ContentView: View {
                             .background(.ultraThinMaterial, in: Capsule())
                             .overlay(Capsule().strokeBorder(DS.danger.opacity(0.40), lineWidth: 0.5))
                         }
+                        .accessibilityLabel("Stop journey")
+                        .accessibilityHint("Stops the active focus journey and returns to menu.")
                     }
                     .padding(.bottom, 110)
                 }
@@ -445,6 +459,8 @@ struct ContentView: View {
                             .background(.ultraThinMaterial, in: Circle())
                             .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
                     }
+                    .accessibilityLabel(showPauseMenu ? "Close controls" : "Open journey controls")
+                    .accessibilityHint("Opens pause and stop actions for the current journey.")
                 }
             }
             .padding(.horizontal, 26)
@@ -534,6 +550,8 @@ struct PausedCard: View {
                     .background(DS.accent)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
+                .accessibilityLabel("Resume journey")
+                .accessibilityHint("Resumes the paused focus journey.")
 
                 // Back to menu
                 Button { coordinator.stopSession(userInitiated: true) } label: {
@@ -553,6 +571,8 @@ struct PausedCard: View {
                             .strokeBorder(DS.danger.opacity(0.35), lineWidth: 0.5)
                     )
                 }
+                .accessibilityLabel("Back to menu")
+                .accessibilityHint("Stops journey and returns to pre-start screen.")
             }
         }
         .padding(24)
@@ -582,4 +602,3 @@ struct LoadingOverlay: View {
         }
     }
 }
-
