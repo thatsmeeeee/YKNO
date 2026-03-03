@@ -58,7 +58,7 @@ private struct RouteCacheKey: Hashable {
     let sourceLonBucket: Int
     let destLatBucket: Int
     let destLonBucket: Int
-    let transportType: MKDirectionsTransportType
+    let transportTypeRawValue: UInt
     let destinationIdentifier: String?
 }
 
@@ -176,7 +176,7 @@ final class RoutingService: RoutingServicing {
             sourceLonBucket: Int((source.longitude * 10_000).rounded()),
             destLatBucket: Int((destination.latitude * 10_000).rounded()),
             destLonBucket: Int((destination.longitude * 10_000).rounded()),
-            transportType: transportType,
+            transportTypeRawValue: transportType.rawValue,
             destinationIdentifier: destinationIdentifier
         )
     }

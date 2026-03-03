@@ -133,9 +133,11 @@ final class AuthService: ObservableObject, AuthServicing {
                 } catch {
                     Self.logger.error("auth_sign_in_keychain_email_failed: \(error.localizedDescription)")
                     Analytics.errorOccurred("apple_sign_in", message: AuthError.keychainWriteFailed.localizedDescription)
-                    // Abort sign-in flow if keychain write fails
+                    // Abort sign-in flow if keychain write fails - clear all partial state
                     userID = nil
                     userEmail = nil
+                    userName = nil
+                    defaults.removeObject(forKey: Keys.userName)
                     return
                 }
             }
@@ -295,11 +297,6 @@ final class AuthService: ObservableObject, AuthServicing {
                 userEmail = legacyEmail
                 defaults.removeObject(forKey: Keys.userEmail)
                 Self.logger.info("auth_migrate_email_success")
-            } catch {
-                Self.logger.error("auth_migrate_email_failed: \(error.localizedDescription)")
-            }
-        }
-    }
             } catch {
                 Self.logger.error("auth_migrate_email_failed: \(error.localizedDescription)")
             }
