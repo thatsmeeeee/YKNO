@@ -82,12 +82,22 @@ private actor RouteCache {
     func set(_ route: RoutePlan, for key: RouteCacheKey, ttl: TimeInterval) {
         storage[key] = Entry(route: route, expiry: Date().addingTimeInterval(ttl))
     }
+
+    func clear() {
+        storage.removeAll()
+    }
 }
 
 final class RoutingService: RoutingServicing {
     private static let logger = Logger(subsystem: "com.ykno.focus", category: "RoutingService")
     private let cache = RouteCache()
     private let cacheTTL: TimeInterval = 1_800
+
+    /// Explicitly clears all cached routes. Call on sign-out, location change, etc.
+    func clearCache() async {
+        await cache.clear()
+        Self.logger.info("routing_cache_cleared")
+    }
 
     func buildRoute(
         from source: CLLocationCoordinate2D,

@@ -181,6 +181,12 @@ final class AuthService: ObservableObject, AuthServicing {
         // Keep userID + memberSince so re-sign-in is seamless
         Self.logger.info("auth_sign_out_success")
         Analytics.userSignedOut()
+
+        // Invalidate routing cache
+        Task {
+            let routing = RoutingService()
+            await routing.clearCache()
+        }
     }
 
     // MARK: - Delete Account
@@ -219,6 +225,12 @@ final class AuthService: ObservableObject, AuthServicing {
 
         Self.logger.info("auth_delete_success")
         Analytics.userSignedOut()
+
+        // Invalidate routing cache
+        Task {
+            let routing = RoutingService()
+            await routing.clearCache()
+        }
     }
 
     // MARK: - Credential Validation (call on launch / foreground)

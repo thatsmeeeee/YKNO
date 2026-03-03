@@ -410,9 +410,16 @@ final class SessionCoordinator: ObservableObject {
     func handleScenePhaseChange(_ phase: ScenePhase) {
         switch phase {
         case .active:
-            return
+            // Invalidate cache on foreground in case location or context changed significantly
+            Task {
+                await routingService.clearCache()
+            }
         case .inactive, .background:
             persistSnapshot(force: true)
+            // Invalidate cache on background
+            Task {
+                await routingService.clearCache()
+            }
             if state == .running, let snapshot = store.load() {
                 Task {
                     let storage = StorageFactory.make()
@@ -962,6 +969,10 @@ final class SessionCoordinator: ObservableObject {
             suggestedPlaces = []
             statusMessage = UIStrings.Session.etaChangedRefind
         }
+        // Also clear routing cache on ETA change
+        Task {
+            await routingService.clearCache()
+        }
     }
 
     private func fail(with error: Error) {
@@ -1003,6 +1014,21 @@ final class SessionCoordinator: ObservableObject {
         displayLink?.invalidate()
         displayLink = nil
         #endif
+    }
+    
+    private func handleLocationAuthChange(_ notification: Notification) {
+        guard let statusRaw = notification.userInfo?["status"] as? Int32 else { return }
+        Self.logger.info("location_auth_changed_received status=\(statusRaw)")
+        
+        // If permission is denied/restricted during an active session, abort gracefully
+        if statusRaw == CLAuthorizationStatus.denied.rawValue || statusRaw == CLAuthorizationStatus.restricted.rawValue {
+            if state == .running || state == .preparing || isOffersLoading {
+                Self.logger.warning("location_permission_lost_during_session aborting")
+                stopSession(userInitiated: false)
+                statusMessage = "Location access was disabled. Session stopped."
+                Analytics.errorOccurred("session", message: "Location permission revoked mid-session", errorCode: .locationDenied)
+            }
+        }
     }
 }
 

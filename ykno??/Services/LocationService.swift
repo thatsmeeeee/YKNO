@@ -2,6 +2,10 @@ import CoreLocation
 import Foundation
 import os
 
+extension Notification.Name {
+    static let locationAuthorizationDidChange = Notification.Name("LocationAuthorizationDidChange")
+}
+
 enum LocationErrorExtended: LocalizedError, ErrorPresentable {
     case servicesDisabled
     case authorizationPending
@@ -176,9 +180,19 @@ final class LocationService: NSObject, LocationServicing {
 
 extension LocationService: CLLocationManagerDelegate {
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        Self.logger.info("location_auth_changed status=\(status.rawValue)")
+        
+        // Post notification for observers (e.g., SessionCoordinator) to react
+        NotificationCenter.default.post(
+            name: .locationAuthorizationDidChange,
+            object: nil,
+            userInfo: ["status": status.rawValue]
+        )
+        
         guard let continuation = authContinuation else { return }
         authContinuation = nil
-        continuation.resume(returning: manager.authorizationStatus)
+        continuation.resume(returning: status)
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {

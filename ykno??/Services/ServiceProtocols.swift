@@ -26,6 +26,8 @@ protocol RoutingServicing: AnyObject {
     ) async throws -> RoutePlan
 
     func buildRoute(from source: CLLocationCoordinate2D, to destination: MKMapItem) async throws -> RoutePlan
+    
+    func clearCache() async
 }
 
 @MainActor

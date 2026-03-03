@@ -1,6 +1,39 @@
 import Foundation
 import TelemetryDeck
 
+// MARK: - Production Event Schema
+//
+// All events follow a structured schema:
+// - request_id: UUID for event correlation
+// - duration_ms: Timing for performance tracking
+// - error_code: Stable machine-readable error identifier
+// - category: Broad grouping (session, auth, routing, etc.)
+
+enum AnalyticsErrorCode: String {
+    // Session errors
+    case sessionNoOffersFound = "SESSION_NO_OFFERS"
+    case sessionLocationTimeout = "SESSION_LOCATION_TIMEOUT"
+    case sessionRoutingFailed = "SESSION_ROUTING_FAILED"
+    case sessionAlreadyActive = "SESSION_ALREADY_ACTIVE"
+    
+    // Auth errors
+    case authInvalidCredential = "AUTH_INVALID_CREDENTIAL"
+    case authKeychainFailed = "AUTH_KEYCHAIN_FAILED"
+    case authCredentialRevoked = "AUTH_CREDENTIAL_REVOKED"
+    
+    // Routing errors
+    case routingNoRoute = "ROUTING_NO_ROUTE"
+    case routingTimeout = "ROUTING_TIMEOUT"
+    case routingInvalidGeometry = "ROUTING_INVALID_GEOMETRY"
+    
+    // Location errors
+    case locationDenied = "LOCATION_DENIED"
+    case locationTimeout = "LOCATION_TIMEOUT"
+    
+    // Generic
+    case unknownError = "UNKNOWN_ERROR"
+}
+
 // MARK: - AnalyticsService
 //
 // Type-safe TelemetryDeck wrapper.
@@ -169,11 +202,31 @@ enum Analytics {
 
     // MARK: - Errors
 
-    static func errorOccurred(_ context: String, message: String) {
-        send(Signal.errorOccurred, parameters: [
+    /// Production error tracking with structured schema.
+    /// - Parameters:
+    ///   - context: Contextual category (e.g., "session", "auth", "routing")
+    ///   - message: Human-readable message (truncated to 200 chars)
+    ///   - errorCode: Stable error identifier for analytics grouping
+    ///   - durationMs: Optional duration from operation start to error (for perf tracking)
+    static func errorOccurred(
+        _ context: String,
+        message: String,
+        errorCode: AnalyticsErrorCode? = nil,
+        durationMs: Int? = nil
+    ) {
+        let requestId = UUID().uuidString
+        var params: [String: String] = [
             "context": context,
-            "message": String(message.prefix(200))
-        ])
+            "message": String(message.prefix(200)),
+            "request_id": requestId
+        ]
+        if let errorCode {
+            params["error_code"] = errorCode.rawValue
+        }
+        if let durationMs {
+            params["duration_ms"] = "\(durationMs)"
+        }
+        send(Signal.errorOccurred, parameters: params)
     }
 
     // MARK: - Private

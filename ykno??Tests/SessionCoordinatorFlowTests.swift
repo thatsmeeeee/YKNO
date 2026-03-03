@@ -146,6 +146,10 @@ private final class TestRoutingService: RoutingServicing {
         return makeRoute(to: coordinate, name: destination.name ?? "Destination")
     }
 
+    func clearCache() async {
+        // Test implementation - no-op
+    }
+    
     private func makeRoute(to destination: CLLocationCoordinate2D, name: String) -> RoutePlan {
         RoutePlan(
             id: "route-\(name)-\(destination.latitude)-\(destination.longitude)",

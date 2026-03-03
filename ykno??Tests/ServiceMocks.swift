@@ -52,6 +52,10 @@ final class MockRoutingService: RoutingServicing {
         requestCount += 1
         return try routeResult.get()
     }
+    
+    func clearCache() async {
+        // Mock implementation - no-op
+    }
 }
 
 @MainActor
