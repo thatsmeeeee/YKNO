@@ -110,8 +110,7 @@ final class AuthService: ObservableObject, AuthServicing {
             } catch {
                 Self.logger.error("auth_sign_in_keychain_userid_failed: \(error.localizedDescription)")
                 Analytics.errorOccurred("apple_sign_in", message: AuthError.keychainWriteFailed.localizedDescription)
-                // Abort sign-in flow if keychain write fails
-                userID = nil
+                rollbackFailedSignIn()
                 return
             }
 
@@ -133,11 +132,7 @@ final class AuthService: ObservableObject, AuthServicing {
                 } catch {
                     Self.logger.error("auth_sign_in_keychain_email_failed: \(error.localizedDescription)")
                     Analytics.errorOccurred("apple_sign_in", message: AuthError.keychainWriteFailed.localizedDescription)
-                    // Abort sign-in flow if keychain write fails - clear all partial state
-                    userID = nil
-                    userEmail = nil
-                    userName = nil
-                    defaults.removeObject(forKey: Keys.userName)
+                    rollbackFailedSignIn()
                     return
                 }
             }
@@ -300,6 +295,21 @@ final class AuthService: ObservableObject, AuthServicing {
             } catch {
                 Self.logger.error("auth_migrate_email_failed: \(error.localizedDescription)")
             }
+        }
+    }
+
+    private func rollbackFailedSignIn() {
+        isSignedIn = false
+        userID = nil
+        userEmail = nil
+        userName = nil
+        defaults.set(false, forKey: Keys.isSignedIn)
+        defaults.removeObject(forKey: Keys.userName)
+        do {
+            try keychain.delete(Keys.userID)
+            try keychain.delete(Keys.userEmail)
+        } catch {
+            Self.logger.error("auth_sign_in_rollback_keychain_failed: \(error.localizedDescription)")
         }
     }
 }
