@@ -232,12 +232,12 @@ final class SessionCoordinator: ObservableObject {
             uiPhase = .preStart
             showBottomPanel = true
             setState(.failed)
-            statusMessage = UIStrings.Session.noOffersForETA
+            statusMessage = error.presentation.message
             routeOffers = []
             selectedOfferID = nil
             selectedOfferRouteCoordinates = []
             Self.logger.error("offer_search_failed target_min=\(self.targetETAMinutes, format: .fixed(precision: 1))")
-            Analytics.errorOccurred("offerSearch", message: "No offers for \(Int(targetETAMinutes))min")
+            Analytics.errorOccurred("offerSearch", message: error.presentation.message)
         }
     }
 

@@ -110,6 +110,9 @@ final class AuthService: ObservableObject, AuthServicing {
             } catch {
                 Self.logger.error("auth_sign_in_keychain_userid_failed: \(error.localizedDescription)")
                 Analytics.errorOccurred("apple_sign_in", message: AuthError.keychainWriteFailed.localizedDescription)
+                // Abort sign-in flow if keychain write fails
+                userID = nil
+                return
             }
 
             // Apple delivers name/email only on the first authorization
@@ -130,6 +133,10 @@ final class AuthService: ObservableObject, AuthServicing {
                 } catch {
                     Self.logger.error("auth_sign_in_keychain_email_failed: \(error.localizedDescription)")
                     Analytics.errorOccurred("apple_sign_in", message: AuthError.keychainWriteFailed.localizedDescription)
+                    // Abort sign-in flow if keychain write fails
+                    userID = nil
+                    userEmail = nil
+                    return
                 }
             }
 
@@ -270,20 +277,29 @@ final class AuthService: ObservableObject, AuthServicing {
     }
 
     private func migrateLegacyDefaultsToKeychainIfNeeded() {
-        if userID == nil, let legacyUserID = defaults.string(forKey: Keys.userID) {
+        // Migrate userID if it's in UserDefaults (regardless of current userID value)
+        if let legacyUserID = defaults.string(forKey: Keys.userID) {
             do {
                 try keychain.set(legacyUserID, for: Keys.userID)
                 userID = legacyUserID
                 defaults.removeObject(forKey: Keys.userID)
+                Self.logger.info("auth_migrate_userid_success")
             } catch {
                 Self.logger.error("auth_migrate_userid_failed: \(error.localizedDescription)")
             }
         }
-        if userEmail == nil, let legacyEmail = defaults.string(forKey: Keys.userEmail) {
+        // Migrate email if it's in UserDefaults (regardless of current email value)
+        if let legacyEmail = defaults.string(forKey: Keys.userEmail) {
             do {
                 try keychain.set(legacyEmail, for: Keys.userEmail)
                 userEmail = legacyEmail
                 defaults.removeObject(forKey: Keys.userEmail)
+                Self.logger.info("auth_migrate_email_success")
+            } catch {
+                Self.logger.error("auth_migrate_email_failed: \(error.localizedDescription)")
+            }
+        }
+    }
             } catch {
                 Self.logger.error("auth_migrate_email_failed: \(error.localizedDescription)")
             }

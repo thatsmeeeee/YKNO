@@ -58,6 +58,8 @@ private struct RouteCacheKey: Hashable {
     let sourceLonBucket: Int
     let destLatBucket: Int
     let destLonBucket: Int
+    let transportType: MKDirectionsTransportType
+    let destinationIdentifier: String?
 }
 
 private actor RouteCache {
@@ -106,7 +108,12 @@ final class RoutingService: RoutingServicing {
         } else {
             destinationCoordinate = destination.placemark.coordinate
         }
-        let cacheKey = routeCacheKey(source: source, destination: destinationCoordinate)
+        let cacheKey = routeCacheKey(
+            source: source,
+            destination: destinationCoordinate,
+            transportType: .automobile,
+            destinationIdentifier: destination.name
+        )
         if let cached = await cache.value(for: cacheKey) {
             Self.logger.info("routing_cache_hit eta=\(Int(cached.expectedTravelTime))s")
             return cached
@@ -157,12 +164,20 @@ final class RoutingService: RoutingServicing {
         return plan
     }
 
-    private func routeCacheKey(source: CLLocationCoordinate2D, destination: CLLocationCoordinate2D) -> RouteCacheKey {
+    private func routeCacheKey(
+        source: CLLocationCoordinate2D,
+        destination: CLLocationCoordinate2D,
+        transportType: MKDirectionsTransportType,
+        destinationIdentifier: String?
+    ) -> RouteCacheKey {
+        // Higher precision: ~11 meters per bucket instead of ~222 meters
         RouteCacheKey(
-            sourceLatBucket: Int((source.latitude * 500).rounded()),
-            sourceLonBucket: Int((source.longitude * 500).rounded()),
-            destLatBucket: Int((destination.latitude * 500).rounded()),
-            destLonBucket: Int((destination.longitude * 500).rounded())
+            sourceLatBucket: Int((source.latitude * 10_000).rounded()),
+            sourceLonBucket: Int((source.longitude * 10_000).rounded()),
+            destLatBucket: Int((destination.latitude * 10_000).rounded()),
+            destLonBucket: Int((destination.longitude * 10_000).rounded()),
+            transportType: transportType,
+            destinationIdentifier: destinationIdentifier
         )
     }
 }
