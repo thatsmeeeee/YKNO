@@ -73,6 +73,8 @@ final class SessionCoordinator: ObservableObject {
     private let store: SessionStore
     private let gating: FreemiumGating
     private let paywallCoordinator: PaywallCoordinator
+    private let networkMonitor: NetworkMonitor
+    private let retryEngine: RetryEngine
 
     private var currentSession: FocusSession?
     private var completionEligible = false
@@ -81,6 +83,7 @@ final class SessionCoordinator: ObservableObject {
     private var lastPersistProgressBucket: Int = -1
     private var offerCache: [Double: [RouteOffer]] = [:]
     private var stateMachine = SessionStateMachine()
+    private var networkStateTask: Task<Void, Never>?
 
     // MARK: – State transition helper
     /// Routes all state changes through the state machine.
@@ -108,7 +111,9 @@ final class SessionCoordinator: ObservableObject {
         playbackEngine: RoutePlaybackEngine,
         store: SessionStore,
         gating: FreemiumGating,
-        paywallCoordinator: PaywallCoordinator
+        paywallCoordinator: PaywallCoordinator,
+        networkMonitor: NetworkMonitor? = nil,
+        retryEngine: RetryEngine = RetryEngine()
     ) {
         self.locationService = locationService
         self.poiService = poiService
@@ -117,6 +122,8 @@ final class SessionCoordinator: ObservableObject {
         self.store = store
         self.gating = gating
         self.paywallCoordinator = paywallCoordinator
+        self.networkMonitor = networkMonitor ?? NetworkMonitor()
+        self.retryEngine = retryEngine
         #if DEBUG
         self.initialCameraCoordinate = fixedTestCoordinate
         #else
@@ -306,6 +313,7 @@ final class SessionCoordinator: ObservableObject {
             startDisplayLoop()
             schedulePanelAutoHide()
             Analytics.sessionStarted(etaMinutes: offer.etaSec / 60, destinationName: offer.plan.destinationName)
+            setupNetworkMonitoring()
         } catch {
             guard isCurrentStartAttempt(attemptToken) else { return }
             isStartLoading = false
@@ -540,7 +548,29 @@ final class SessionCoordinator: ObservableObject {
             return CLLocation(latitude: fixedTestCoordinate.latitude, longitude: fixedTestCoordinate.longitude)
         }
         #endif
-        return try await locationService.currentLocation(timeout: 8)
+        
+        return try await retryEngine.execute(
+            {
+                try await self.locationService.currentLocation(timeout: 8)
+            },
+            isTransient: { error in
+                // Retry on timeout and network errors, not permission errors
+                // LocationError is LocationErrorExtended, check specific case
+                if case let locError as LocationError = error {
+                    if case .timeout = locError {
+                        return false  // Don't retry timeout, it's a user action
+                    }
+                    if case .permissionDenied = locError {
+                        return false  // Don't retry permission denied
+                    }
+                }
+                return true  // Retry all other errors (network, unavailable, etc.)
+            },
+            onRetry: { attempt, delay in
+                Self.logger.warning("location_retry attempt=\(attempt) delay_sec=\(String(format: "%.2f", delay))")
+                self.statusMessage = "Finding your location... (attempt \(attempt))"
+            }
+        )
     }
 
     private func gatherOffers(
@@ -558,12 +588,26 @@ final class SessionCoordinator: ObservableObject {
             let tierLabel = tier == 0 ? "Nearby" : tier == 1 ? "Wider area" : "Extended area"
             statusMessage = UIStrings.Session.searchingTier(tierLabel)
             Self.logger.debug("gatherOffers_tier_start tier=\(tier) targetDur=\(Int(targetDuration))sec")
-            let candidates = try await poiService.findCandidates(
-                around: sourceLocation,
-                maxResults: OfferSearchTuning.perTierCandidateLimit,
-                targetDuration: targetDuration,
-                tier: tier
+            
+            let candidates = try await retryEngine.execute(
+                {
+                    try await self.poiService.findCandidates(
+                        around: sourceLocation,
+                        maxResults: OfferSearchTuning.perTierCandidateLimit,
+                        targetDuration: targetDuration,
+                        tier: tier
+                    )
+                },
+                isTransient: { error in
+                    // Retry network errors, not location errors
+                    !(error is LocationError)
+                },
+                onRetry: { attempt, delay in
+                    Self.logger.warning("poi_search_retry tier=\(tier) attempt=\(attempt) delay_sec=\(String(format: "%.2f", delay))")
+                    self.statusMessage = "Finding nearby places... (retry)"
+                }
             )
+            
             guard isCurrentStartAttempt(attemptToken) else { return [] }
             Self.logger.debug("gatherOffers_tier tier=\(tier) candidates=\(candidates.count)")
             if candidates.isEmpty {
@@ -1027,6 +1071,40 @@ final class SessionCoordinator: ObservableObject {
                 stopSession(userInitiated: false)
                 statusMessage = "Location access was disabled. Session stopped."
                 Analytics.errorOccurred("session", message: "Location permission revoked mid-session", errorCode: .locationDenied)
+            }
+        }
+    }
+    
+    private func setupNetworkMonitoring() {
+        // Cancel any previous network monitoring task
+        networkStateTask?.cancel()
+        
+        networkStateTask = Task {
+            var previousState = networkMonitor.isConnected
+            Self.logger.info("network_monitoring_started connected=\(previousState)")
+            
+            for await _ in AsyncStream<Void> { continuation in
+                let cancellable = networkMonitor.objectWillChange.sink { _ in
+                    continuation.yield()
+                }
+                continuation.onTermination = { _ in
+                    cancellable.cancel()
+                }
+            } {
+                // Check if network state changed
+                let currentState = networkMonitor.isConnected
+                if currentState != previousState {
+                    previousState = currentState
+                    Self.logger.warning("network_state_changed connected=\(currentState)")
+                    
+                    if !currentState && (state == .running || state == .preparing) {
+                        // Network lost during active session
+                        Self.logger.error("network_lost_during_session aborting")
+                        statusMessage = "Network connection lost. Session stopped."
+                        stopSession(userInitiated: false)
+                        Analytics.errorOccurred("session", message: "Network connectivity lost mid-session", errorCode: .sessionRoutingFailed)
+                    }
+                }
             }
         }
     }
