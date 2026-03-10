@@ -7,6 +7,7 @@ struct ykno__App: App {
     @StateObject private var coordinator = SessionCoordinator()
     @StateObject private var auth    = AuthService()
     @StateObject private var network = NetworkMonitor()
+    @StateObject private var storeKit = StoreKitService.shared
 
     init() {
         Analytics.configure()
@@ -20,11 +21,18 @@ struct ykno__App: App {
                 .environmentObject(network)
                 .environmentObject(FreemiumGating.shared)
                 .environmentObject(PaywallCoordinator.shared)
+                .environmentObject(storeKit)
                 .task {
                     await coordinator.handleAppLaunchRecovery()
+                    await storeKit.refreshEntitlements()
                 }
                 .onChange(of: scenePhase) { _, newValue in
                     coordinator.handleScenePhaseChange(newValue)
+                    if newValue == .active {
+                        Task {
+                            await storeKit.refreshEntitlements()
+                        }
+                    }
                 }
         }
     }

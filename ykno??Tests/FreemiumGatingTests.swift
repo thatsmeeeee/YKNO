@@ -155,4 +155,14 @@ final class FreemiumGatingTests: XCTestCase {
         for _ in 0..<3 { gating.recordJourneyCompletion() }
         XCTAssertTrue(gating.isActivated)
     }
+
+    func test_notActivated_afterActivationWindow() {
+        let oldDate = Calendar.current.date(byAdding: .day, value: -8, to: Date())
+        testDefaults.set(oldDate, forKey: "freemium_first_launch")
+
+        let lateGating = FreemiumGating(defaults: testDefaults)
+        for _ in 0..<3 { lateGating.recordJourneyCompletion() }
+
+        XCTAssertFalse(lateGating.isActivated)
+    }
 }

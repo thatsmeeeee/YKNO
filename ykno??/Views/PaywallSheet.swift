@@ -7,8 +7,13 @@ import SwiftUI
 
 struct PaywallSheet: View {
     let copy: PaywallCopy.Variant
+    let priceText: String
+    let isLoading: Bool
+    let isPurchasing: Bool
+    let statusMessage: String?
     let onDismiss: () -> Void
     let onUpgrade: () -> Void
+    let onRestore: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -61,15 +66,39 @@ struct PaywallSheet: View {
 
             // CTA
             Button(action: onUpgrade) {
-                Text(copy.cta)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundColor(DS.bg)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 54)
-                    .background(DS.accent)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                HStack(spacing: 8) {
+                    if isPurchasing {
+                        ProgressView()
+                            .tint(DS.bg)
+                    }
+                    Text(isLoading ? "Loading plans…" : "\(copy.cta) · \(priceText)")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundColor(DS.bg)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 54)
+                .background(DS.accent)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
+            .disabled(isLoading || isPurchasing)
             .padding(.horizontal, 28)
+
+            Button(action: onRestore) {
+                Text("Restore Purchases")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(DS.accent)
+            }
+            .disabled(isPurchasing)
+            .padding(.top, 8)
+
+            if let statusMessage, !statusMessage.isEmpty {
+                Text(statusMessage)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(DS.labelDim)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 4)
+            }
 
             // Subtle dismiss text
             Button(action: onDismiss) {
@@ -102,7 +131,12 @@ struct PaywallSheet: View {
 #Preview {
     PaywallSheet(
         copy: PaywallCopy.variants[0],
+        priceText: "$4.99",
+        isLoading: false,
+        isPurchasing: false,
+        statusMessage: nil,
         onDismiss: {},
-        onUpgrade: {}
+        onUpgrade: {},
+        onRestore: {}
     )
 }

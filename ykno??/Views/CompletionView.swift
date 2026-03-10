@@ -242,6 +242,19 @@ struct CompletionView: View {
                     .padding(.vertical, 7)
                     .background(DS.accentDim)
                     .clipShape(Capsule())
+
+                    if result.breakdown.freemiumMultiplier < 1 {
+                        HStack(spacing: 6) {
+                            Image(systemName: "chart.line.downtrend.xyaxis")
+                            Text("Diminishing reward applied today")
+                        }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(Color(red: 1.0, green: 0.62, blue: 0.2))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(DS.surface)
+                        .clipShape(Capsule())
+                    }
                 }
                 .opacity(contentVisible ? 1 : 0)
                 .scaleEffect(contentVisible ? 1 : 0.88)

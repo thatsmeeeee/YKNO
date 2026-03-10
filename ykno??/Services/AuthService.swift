@@ -15,7 +15,7 @@ final class AuthService: ObservableObject, AuthServicing {
 
     private static let logger = Logger(subsystem: "com.ykno.focus", category: "AuthService")
 
-    enum AuthError: LocalizedError, ErrorPresentable {
+    nonisolated enum AuthError: LocalizedError, ErrorPresentable {
         case invalidCredential
         case keychainReadFailed
         case keychainWriteFailed
@@ -219,8 +219,10 @@ final class AuthService: ObservableObject, AuthServicing {
 
         // Journey + route data (async file delete)
         Task { @MainActor in
-            let storage = StorageFactory.make()
-            try? await storage.clearUserData()
+            // Always clear local files
+            try? await LocalStorage().clearUserData()
+            // Attempt CloudKit wipe as well (if iCloud account is available)
+            try? await CloudKitStorage().clearUserData()
         }
 
         Self.logger.info("auth_delete_success")

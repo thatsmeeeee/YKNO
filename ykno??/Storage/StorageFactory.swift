@@ -2,11 +2,11 @@ import Foundation
 
 // MARK: - StorageFactory
 //
-// Currently uses LocalStorage (JSON files) — no Apple Developer Program needed.
-// To switch to CloudKit later:
-//   1. Add iCloud capability in Xcode
-//   2. Change `_default` to `CloudKitStorage()`
-//   3. Or set USE_CLOUDKIT=1 in scheme environment variables
+// Chooses CloudKit when iCloud identity is available, otherwise falls back to LocalStorage.
+// Debug overrides:
+//   - USE_CLOUDKIT=1 forces CloudKit
+//   - USE_LOCAL_STORAGE=1 forces LocalStorage
+//   - USE_MOCK=1 uses in-memory mock storage
 
 enum StorageFactory {
     private static let _local = LocalStorage()
@@ -23,8 +23,15 @@ enum StorageFactory {
             return _cloudKit
         } else if env["USE_MOCK"] == "1" {
             return _mock
+        } else if env["USE_LOCAL_STORAGE"] == "1" {
+            return _local
         }
         #endif
+
+        if FileManager.default.ubiquityIdentityToken != nil {
+            return _cloudKit
+        }
+
         return _local
     }
 }

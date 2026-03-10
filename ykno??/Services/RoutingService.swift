@@ -53,24 +53,15 @@ enum RoutingErrorExtended: LocalizedError, ErrorPresentable {
 
 typealias RoutingError = RoutingErrorExtended
 
-private struct RouteCacheKey: Hashable {
-    let sourceLatBucket: Int
-    let sourceLonBucket: Int
-    let destLatBucket: Int
-    let destLonBucket: Int
-    let transportTypeRawValue: UInt
-    let destinationIdentifier: String?
-}
-
 private actor RouteCache {
     struct Entry {
         let route: RoutePlan
         let expiry: Date
     }
 
-    private var storage: [RouteCacheKey: Entry] = [:]
+    private var storage: [String: Entry] = [:]
 
-    func value(for key: RouteCacheKey) -> RoutePlan? {
+    func value(for key: String) -> RoutePlan? {
         guard let entry = storage[key] else { return nil }
         if entry.expiry < Date() {
             storage.removeValue(forKey: key)
@@ -79,7 +70,7 @@ private actor RouteCache {
         return entry.route
     }
 
-    func set(_ route: RoutePlan, for key: RouteCacheKey, ttl: TimeInterval) {
+    func set(_ route: RoutePlan, for key: String, ttl: TimeInterval) {
         storage[key] = Entry(route: route, expiry: Date().addingTimeInterval(ttl))
     }
 
@@ -179,16 +170,14 @@ final class RoutingService: RoutingServicing {
         destination: CLLocationCoordinate2D,
         transportType: MKDirectionsTransportType,
         destinationIdentifier: String?
-    ) -> RouteCacheKey {
+    ) -> String {
         // Higher precision: ~11 meters per bucket instead of ~222 meters
-        RouteCacheKey(
-            sourceLatBucket: Int((source.latitude * 10_000).rounded()),
-            sourceLonBucket: Int((source.longitude * 10_000).rounded()),
-            destLatBucket: Int((destination.latitude * 10_000).rounded()),
-            destLonBucket: Int((destination.longitude * 10_000).rounded()),
-            transportTypeRawValue: transportType.rawValue,
-            destinationIdentifier: destinationIdentifier
-        )
+        let sourceLatBucket = Int((source.latitude * 10_000).rounded())
+        let sourceLonBucket = Int((source.longitude * 10_000).rounded())
+        let destLatBucket = Int((destination.latitude * 10_000).rounded())
+        let destLonBucket = Int((destination.longitude * 10_000).rounded())
+        let destinationPart = destinationIdentifier ?? ""
+        return "\(sourceLatBucket)|\(sourceLonBucket)|\(destLatBucket)|\(destLonBucket)|\(transportType.rawValue)|\(destinationPart)"
     }
 }
 
@@ -199,3 +188,4 @@ private extension MKPolyline {
         return coords
     }
 }
+

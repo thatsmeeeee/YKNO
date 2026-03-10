@@ -141,6 +141,7 @@ final class FreemiumGating: ObservableObject {
 
     /// Call after each completed journey.
     func recordJourneyCompletion() {
+        objectWillChange.send()
         let today = dayKey(for: Date())
         let storedDate = defaults.string(forKey: Keys.journeysTodayDate) ?? ""
 
@@ -214,6 +215,7 @@ final class FreemiumGating: ObservableObject {
     /// Whether user has reached activation (3 journeys in 7 days).
     var isActivated: Bool {
         totalCompletedJourneys >= FreemiumLimits.activationJourneyThreshold
+            && daysSinceFirstLaunch < FreemiumLimits.activationWindowDays
     }
 
     // MARK: - ETA Options (tier-aware)

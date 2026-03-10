@@ -248,10 +248,23 @@ final class CloudKitStorage: StorageService {
     }
 
     func clearUserData() async throws {
-        // Clear in-memory cache
         await cache.clearAll()
-        // Full CloudKit record deletion would require iterating all Journey/SavedRoute
-        // records — deferred since CloudKit is disabled on personal dev accounts.
+
+        guard await isAvailable() else {
+            throw StorageError.networkUnavailable
+        }
+
+        do {
+            // Delete user collections
+            try await deleteAllRecords(ofType: "Journey")
+            try await deleteAllRecords(ofType: "SavedRoute")
+
+            // Delete singleton records
+            try? await privateDB.deleteRecord(withID: streakRecordID)
+            try? await privateDB.deleteRecord(withID: activeSessionRecordID)
+        } catch {
+            throw mapCKError(error, context: "clearUserData")
+        }
     }
 
     // MARK: - Saved Routes
@@ -324,6 +337,23 @@ final class CloudKitStorage: StorageService {
     }
 
     // MARK: - Error Mapping
+
+    private func deleteAllRecords(ofType recordType: String) async throws {
+        let query = CKQuery(recordType: recordType, predicate: NSPredicate(value: true))
+        let result = try await privateDB.records(matching: query)
+        let records: [CKRecord] = result.matchResults.compactMap { (_, res) in
+            switch res {
+            case .success(let record):
+                return record
+            case .failure:
+                return nil
+            }
+        }
+
+        for record in records {
+            try await privateDB.deleteRecord(withID: record.recordID)
+        }
+    }
 
     private func mapCKError(_ error: Error, context: String) -> StorageError {
         guard let ck = error as? CKError else {

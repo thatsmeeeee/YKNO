@@ -8,9 +8,13 @@ struct ContentView: View {
     @EnvironmentObject private var network: NetworkMonitor
     @EnvironmentObject private var gating: FreemiumGating
     @EnvironmentObject private var paywall: PaywallCoordinator
+    @EnvironmentObject private var storeKit: StoreKitService
     @State private var showPauseMenu = false
     @State private var activeSheet: ActiveSheet?
     @State private var panelHeight: CGFloat = 360
+    @State private var showActivationCongrats = false
+    @AppStorage("has_completed_onboarding") private var hasCompletedOnboarding = false
+    @AppStorage("activation_congrats_shown") private var activationCongratsShown = false
 
     private enum ActiveSheet: Identifiable {
         case account
@@ -119,7 +123,96 @@ struct ContentView: View {
             }
             .animation(.spring(duration: 0.45), value: network.isConnected)
         }
-
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .account:
+                AccountView()
+                    .environment(\.authService, auth)
+            case .paywall:
+                PaywallSheet(
+                    copy: paywall.currentCopy ?? PaywallCopy.variants[0],
+                    priceText: storeKit.featuredProduct?.displayPrice ?? "Loading…",
+                    isLoading: storeKit.isLoadingProducts,
+                    isPurchasing: storeKit.isPurchasing,
+                    statusMessage: storeKit.statusMessage,
+                    onDismiss: {
+                        paywall.recordDismiss()
+                        activeSheet = nil
+                    },
+                    onUpgrade: {
+                        Task { await handlePaywallUpgrade() }
+                    },
+                    onRestore: {
+                        Task { await handleRestorePurchases() }
+                    }
+                )
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+            }
+        }
+        .fullScreenCover(
+            isPresented: Binding(
+                get: { !hasCompletedOnboarding },
+                set: { presented in
+                    if !presented {
+                        hasCompletedOnboarding = true
+                    }
+                }
+            )
+        ) {
+            OnboardingView {
+                hasCompletedOnboarding = true
+            }
+        }
+        .onPreferenceChange(PanelHeightKey.self) { panelHeight = $0 }
+        .onAppear { Analytics.screenViewed("Home") }
+        .task {
+            await storeKit.loadProducts()
+            await storeKit.refreshEntitlements()
+        }
+        .onChange(of: coordinator.targetETAMinutes) { _, newValue in
+            // Check minimum bound for free users
+            if !gating.isPremium && newValue < FreemiumLimits.freeMinSessionMinutes {
+                coordinator.targetETAMinutes = FreemiumLimits.freeMinSessionMinutes
+                return
+            }
+            
+            if gating.isSessionLengthLimited(etaMinutes: newValue) {
+                Analytics.sessionLengthLimitReached(
+                    attemptedMinutes: newValue,
+                    limitMinutes: FreemiumLimits.freeMaxSessionMinutes
+                )
+                Analytics.premiumFeatureAttempt(feature: "longer_session")
+                paywall.evaluatePremiumAttempt()
+                // Clamp back to free max
+                coordinator.targetETAMinutes = FreemiumLimits.freeMaxSessionMinutes
+            }
+        }
+        .onChange(of: paywall.shouldShowPaywall) { _, shouldShow in
+            if shouldShow {
+                activeSheet = .paywall
+            } else if case .paywall = activeSheet {
+                activeSheet = nil
+            }
+        }
+        .onChange(of: activeSheet) { _, newSheet in
+            if newSheet != .paywall && paywall.shouldShowPaywall {
+                paywall.shouldShowPaywall = false
+            }
+        }
+        .onChange(of: coordinator.uiPhase) { _, newPhase in
+            guard newPhase == .completed else { return }
+            if gating.isActivated && !activationCongratsShown {
+                showActivationCongrats = true
+                activationCongratsShown = true
+            }
+        }
+        .alert("You’re activated", isPresented: $showActivationCongrats) {
+            Button("Great") {}
+        } message: {
+            Text("3 journeys completed. Your focus profile is now fully activated.")
+        }
+        .ignoresSafeArea(edges: .bottom)
     }
 
     // ───────────────────────────────────────────────────────────────
@@ -180,6 +273,22 @@ struct ContentView: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundColor(DS.labelDim)
                     .lineLimit(2)
+
+                if let diminishingMessage {
+                    HStack(spacing: 8) {
+                        Image(systemName: "chart.line.downtrend.xyaxis")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(Color(red: 1.0, green: 0.62, blue: 0.2))
+                        Text(diminishingMessage)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(DS.labelDim)
+                            .lineLimit(2)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(DS.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
 
                 if let minEta = coordinator.etaOptions.first, let maxEta = coordinator.etaOptions.last {
                     PremiumETASlider(
@@ -243,56 +352,6 @@ struct ContentView: View {
                 }
             )
         }
-        .onPreferenceChange(PanelHeightKey.self) { panelHeight = $0 }
-        .onAppear { Analytics.screenViewed("Home") }
-        .sheet(item: $activeSheet) { sheet in
-            switch sheet {
-            case .account:
-                AccountView().environment(\.authService, auth)
-            case .paywall:
-                PaywallSheet(
-                    copy: paywall.currentCopy ?? PaywallCopy.variants[0],
-                    onDismiss: {
-                        paywall.recordDismiss()
-                        activeSheet = nil
-                    },
-                    onUpgrade: { paywall.recordUpgradeStarted() }
-                )
-                .presentationDetents([.medium])
-                .presentationDragIndicator(.visible)
-            }
-        }
-        .onChange(of: coordinator.targetETAMinutes) { _, newValue in
-            // Check minimum bound for free users
-            if !gating.isPremium && newValue < FreemiumLimits.freeMinSessionMinutes {
-                coordinator.targetETAMinutes = FreemiumLimits.freeMinSessionMinutes
-                return
-            }
-            
-            if gating.isSessionLengthLimited(etaMinutes: newValue) {
-                Analytics.sessionLengthLimitReached(
-                    attemptedMinutes: newValue,
-                    limitMinutes: FreemiumLimits.freeMaxSessionMinutes
-                )
-                Analytics.premiumFeatureAttempt(feature: "longer_session")
-                paywall.evaluatePremiumAttempt()
-                // Clamp back to free max
-                coordinator.targetETAMinutes = FreemiumLimits.freeMaxSessionMinutes
-            }
-        }
-        .onChange(of: paywall.shouldShowPaywall) { _, shouldShow in
-            if shouldShow {
-                activeSheet = .paywall
-            } else if case .paywall = activeSheet {
-                activeSheet = nil
-            }
-        }
-        .onChange(of: activeSheet) { _, newSheet in
-            if newSheet != .paywall && paywall.shouldShowPaywall {
-                paywall.shouldShowPaywall = false
-            }
-        }
-        .ignoresSafeArea(edges: .bottom)
     }
 
     // ───────────────────────────────────────────────────────────────
@@ -375,8 +434,6 @@ struct ContentView: View {
         .onChange(of: coordinator.state) { _, _ in showPauseMenu = false }
     }
 
-
-
     // ───────────────────────────────────────────────────────────────
     // MARK: – Bottom HUD
     // ───────────────────────────────────────────────────────────────
@@ -395,77 +452,77 @@ struct ContentView: View {
             // Progress bar + stats — background extends to physical screen bottom
             VStack(spacing: 0) {
 
-            // 1 pt progress stripe — full width
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Rectangle().fill(DS.separator)
-                    Rectangle()
-                        .fill(coordinator.isPaused ? DS.accent.opacity(0.5) : DS.accent)
-                        .frame(width: geo.size.width * frame.progress)
-                        .animation(.linear(duration: 0.5), value: frame.progress)
-                }
-            }
-            .frame(height: 1)
-
-            // Time left  ·  ⏸ (fixed center)  ·  Distance remaining
-            ZStack {
-                // Left + right stats — they can shift freely
-                HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("TIME LEFT")
-                            .font(.system(size: 9, weight: .semibold))
-                            .tracking(1.5)
-                            .foregroundColor(DS.labelDim)
-                        Text(timeString(frame.remainingTime))
-                            .font(.system(size: 32, weight: .bold, design: .rounded))
-                            .foregroundColor(coordinator.isPaused ? DS.accent : DS.label)
-                            .contentTransition(.numericText())
-                    }
-
-                    Spacer()
-
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text("REMAINING")
-                            .font(.system(size: 9, weight: .semibold))
-                            .tracking(1.5)
-                            .foregroundColor(DS.labelDim)
-                        Text(formattedDistance(frame.remainingDistanceMeters))
-                            .font(.system(size: 32, weight: .bold, design: .rounded))
-                            .foregroundColor(DS.label)
-                            .id(formattedDistance(frame.remainingDistanceMeters))
-                            .transition(.asymmetric(
-                                insertion: .move(edge: .top).combined(with: .opacity),
-                                removal: .move(edge: .bottom).combined(with: .opacity)
-                            ))
+                // 1 pt progress stripe — full width
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Rectangle().fill(DS.separator)
+                        Rectangle()
+                            .fill(coordinator.isPaused ? DS.accent.opacity(0.5) : DS.accent)
+                            .frame(width: geo.size.width * frame.progress)
+                            .animation(.linear(duration: 0.5), value: frame.progress)
                     }
                 }
+                .frame(height: 1)
 
-                // Pause button — always dead center, independent of text widths
-                if coordinator.isPaused {
-                    Text("PAUSED")
-                        .font(.system(size: 10, weight: .bold))
-                        .tracking(3)
-                        .foregroundColor(DS.accent)
-                } else {
-                    Button {
-                        withAnimation(.spring(response: 0.26, dampingFraction: 0.74)) {
-                            showPauseMenu.toggle()
+                // Time left  ·  ⏸ (fixed center)  ·  Distance remaining
+                ZStack {
+                    // Left + right stats — they can shift freely
+                    HStack(alignment: .center) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("TIME LEFT")
+                                .font(.system(size: 9, weight: .semibold))
+                                .tracking(1.5)
+                                .foregroundColor(DS.labelDim)
+                            Text(timeString(frame.remainingTime))
+                                .font(.system(size: 32, weight: .bold, design: .rounded))
+                                .foregroundColor(coordinator.isPaused ? DS.accent : DS.label)
+                                .contentTransition(.numericText())
                         }
-                    } label: {
-                        Image(systemName: showPauseMenu ? "xmark" : "pause.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(DS.label)
-                            .frame(width: 44, height: 44)
-                            .background(.ultraThinMaterial, in: Circle())
-                            .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+
+                        Spacer()
+
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text("REMAINING")
+                                .font(.system(size: 9, weight: .semibold))
+                                .tracking(1.5)
+                                .foregroundColor(DS.labelDim)
+                            Text(formattedDistance(frame.remainingDistanceMeters))
+                                .font(.system(size: 32, weight: .bold, design: .rounded))
+                                .foregroundColor(DS.label)
+                                .id(formattedDistance(frame.remainingDistanceMeters))
+                                .transition(.asymmetric(
+                                    insertion: .move(edge: .top).combined(with: .opacity),
+                                    removal: .move(edge: .bottom).combined(with: .opacity)
+                                ))
+                        }
                     }
-                    .accessibilityLabel(showPauseMenu ? "Close controls" : "Open journey controls")
-                    .accessibilityHint("Opens pause and stop actions for the current journey.")
+
+                    // Pause button — always dead center, independent of text widths
+                    if coordinator.isPaused {
+                        Text("PAUSED")
+                            .font(.system(size: 10, weight: .bold))
+                            .tracking(3)
+                            .foregroundColor(DS.accent)
+                    } else {
+                        Button {
+                            withAnimation(.spring(response: 0.26, dampingFraction: 0.74)) {
+                                showPauseMenu.toggle()
+                            }
+                        } label: {
+                            Image(systemName: showPauseMenu ? "xmark" : "pause.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(DS.label)
+                                .frame(width: 44, height: 44)
+                                .background(.ultraThinMaterial, in: Circle())
+                                .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+                        }
+                        .accessibilityLabel(showPauseMenu ? "Close controls" : "Open journey controls")
+                        .accessibilityHint("Opens pause and stop actions for the current journey.")
+                    }
                 }
-            }
-            .padding(.horizontal, 26)
-            .padding(.top, 14)
-            .padding(.bottom, 14)
+                .padding(.horizontal, 26)
+                .padding(.top, 14)
+                .padding(.bottom, 14)
 
             } // end progress+stats VStack
             .background {
@@ -474,7 +531,6 @@ struct ContentView: View {
         }
         .ignoresSafeArea(edges: .bottom)
     }
-
 
     // ───────────────────────────────────────────────────────────────
     // MARK: – Helpers
@@ -498,6 +554,33 @@ struct ContentView: View {
     private func formattedDistance(_ value: CLLocationDistance) -> String {
         value >= 1000 ? String(format: "%.1f km", value / 1000) : "\(Int(value)) m"
     }
+
+    private var diminishingMessage: String? {
+        guard !gating.isPremium else { return nil }
+        let nextIndex = gating.nextJourneyIndex
+        guard DiminishingTier.isDiminished(journeyIndex: nextIndex, tier: .free) else { return nil }
+
+        let multiplier = DiminishingTier.multiplier(journeyIndex: nextIndex, tier: .free)
+        let percent = Int((multiplier * 100).rounded())
+        return "Journey \(nextIndex): rewards reduced to \(percent)% (daily limit reached)."
+    }
+
+    private func handlePaywallUpgrade() async {
+        paywall.recordUpgradeStarted()
+        let result = await storeKit.purchasePremium()
+        if case let .success(productID) = result {
+            paywall.recordUpgradeCompleted(plan: productID)
+            activeSheet = nil
+        }
+    }
+
+    private func handleRestorePurchases() async {
+        let restored = await storeKit.restorePurchases()
+        if restored {
+            paywall.recordUpgradeCompleted(plan: "restored")
+            activeSheet = nil
+        }
+    }
 }
 
 // MARK: – Preview
@@ -507,11 +590,13 @@ private struct ContentViewPreviewHost: View {
     @StateObject private var coordinator = SessionCoordinator()
     @StateObject private var gating = FreemiumGating.shared
     @StateObject private var paywall = PaywallCoordinator.shared
+    @StateObject private var storeKit = StoreKitService.shared
     var body: some View {
         ContentView()
             .environmentObject(coordinator)
             .environmentObject(gating)
             .environmentObject(paywall)
+            .environmentObject(storeKit)
     }
 }
 

@@ -61,23 +61,15 @@ struct POICandidate: Sendable {
     let distance: CLLocationDistance
 }
 
-private struct POICacheKey: Hashable {
-    let latitudeBucket: Int
-    let longitudeBucket: Int
-    let maxResults: Int
-    let targetDurationBucket: Int
-    let tier: Int
-}
-
 private actor POICandidateCache {
     struct Entry {
         let candidates: [POICandidate]
         let expiry: Date
     }
 
-    private var storage: [POICacheKey: Entry] = [:]
+    private var storage: [String: Entry] = [:]
 
-    func value(for key: POICacheKey) -> [POICandidate]? {
+    func value(for key: String) -> [POICandidate]? {
         guard let entry = storage[key] else { return nil }
         if entry.expiry < Date() {
             storage.removeValue(forKey: key)
@@ -86,7 +78,7 @@ private actor POICandidateCache {
         return entry.candidates
     }
 
-    func set(_ candidates: [POICandidate], for key: POICacheKey, ttl: TimeInterval) {
+    func set(_ candidates: [POICandidate], for key: String, ttl: TimeInterval) {
         storage[key] = Entry(candidates: candidates, expiry: Date().addingTimeInterval(ttl))
     }
 }
@@ -190,14 +182,11 @@ final class POIService: POIServicing {
         maxResults: Int,
         targetDuration: TimeInterval,
         tier: Int
-    ) -> POICacheKey {
-        POICacheKey(
-            latitudeBucket: Int((coordinate.latitude * 500).rounded()),   // ~220 m buckets
-            longitudeBucket: Int((coordinate.longitude * 500).rounded()),
-            maxResults: maxResults,
-            targetDurationBucket: Int((targetDuration / 60).rounded()),
-            tier: tier
-        )
+    ) -> String {
+        let latitudeBucket = Int((coordinate.latitude * 500).rounded())   // ~220 m buckets
+        let longitudeBucket = Int((coordinate.longitude * 500).rounded())
+        let targetDurationBucket = Int((targetDuration / 60).rounded())
+        return "\(latitudeBucket)|\(longitudeBucket)|\(maxResults)|\(targetDurationBucket)|\(tier)"
     }
 
     private func searchConfigs(for targetDuration: TimeInterval) -> [SearchConfig] {

@@ -1,10 +1,17 @@
 import AuthenticationServices
+import CoreLocation
 import SwiftUI
+import UserNotifications
+
+#if canImport(UIKit)
+import UIKit
+#endif
 
 // MARK: - AccountView
 
 struct AccountView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
 
     @Environment(\.authService) private var auth
     @State private var showDeleteConfirm = false
@@ -22,6 +29,11 @@ struct AccountView: View {
     @State private var currentStreak: Int = 0
     @State private var longestStreak: Int = 0
     @State private var totalRewards: Int = 0
+    @State private var journeyHistory: [JourneyRecord] = []
+    @State private var notificationsStatusText: String = "Unknown"
+    @State private var locationStatusText: String = "Unknown"
+    @State private var activeLegalDocument: LegalDocument?
+    @State private var showComingSoonAlert = false
 
     var body: some View {
         NavigationStack {
@@ -75,6 +87,15 @@ struct AccountView: View {
                 Text("This will permanently delete your account and all data. This cannot be undone.")
             }
         }
+        .sheet(item: $activeLegalDocument) { doc in
+            LegalView(document: doc)
+                .presentationDetents([.large])
+        }
+        .alert("Coming Soon", isPresented: $showComingSoonAlert) {
+            Button("OK") {}
+        } message: {
+            Text("This section is not available yet. Check back in a future update.")
+        }
         .preferredColorScheme(.dark)
         .task {
             Analytics.screenViewed("Account")
@@ -95,12 +116,15 @@ struct AccountView: View {
                 totalJourneys = journeys.count
                 totalFocusSeconds = journeys.reduce(0) { $0 + $1.durationSec }
                 totalRewards = Int(journeys.reduce(0.0) { $0 + $1.finalPay }.rounded())
+                journeyHistory = Array(journeys.prefix(8))
             }
 
             // Streak from RewardEngine (local UserDefaults — always available)
             let streak = RewardEngine.shared.currentStreakState()
             currentStreak = streak.dayStreakCount
             longestStreak = streak.longestStreak
+
+            await refreshPreferenceStatuses()
         }
     }
 
@@ -207,7 +231,16 @@ struct AccountView: View {
                 AccountRow(icon: "figure.walk", label: "Total journeys", value: "\(totalJourneys)")
                 AccountRow(icon: "clock", label: "Total focus time", value: formattedFocusTime(totalFocusSeconds))
                 AccountRow(icon: "flame.fill", label: "Current streak", value: currentStreak > 0 ? "\(currentStreak) day\(currentStreak == 1 ? "" : "s")" : "—")
+                AccountRow(icon: "flame", label: "Longest streak", value: longestStreak > 0 ? "\(longestStreak) days" : "—")
                 AccountRow(icon: "star.fill", label: "Rewards earned", value: "\(totalRewards)", iconColor: Color(red: 1.0, green: 0.82, blue: 0.2))
+            }
+
+            if !journeyHistory.isEmpty {
+                AccountSection(title: "RECENT JOURNEYS") {
+                    ForEach(journeyHistory.prefix(5)) { journey in
+                        AccountJourneyRow(journey: journey)
+                    }
+                }
             }
 
             // iCloud sync
@@ -222,16 +255,27 @@ struct AccountView: View {
 
             // Preferences
             AccountSection(title: "PREFERENCES") {
-                AccountRow(icon: "bell.fill", label: "Notifications", value: "On")
-                AccountRow(icon: "location.fill", label: "Location", value: "While Using")
+                AccountRow(icon: "bell.fill", label: "Notifications", value: notificationsStatusText)
+                AccountRow(icon: "location.fill", label: "Location", value: locationStatusText)
+                AccountLinkRow(icon: "gearshape.fill", label: "Open iOS Settings") {
+                    openAppSettings()
+                }
             }
 
             // Support
             AccountSection(title: "SUPPORT") {
-                AccountLinkRow(icon: "questionmark.circle.fill", label: "Help & FAQ")
-                AccountLinkRow(icon: "envelope.fill", label: "Contact Us")
-                AccountLinkRow(icon: "doc.text.fill", label: "Privacy Policy")
-                AccountLinkRow(icon: "doc.fill", label: "Terms of Service")
+                AccountLinkRow(icon: "questionmark.circle.fill", label: "Help & FAQ") {
+                    openSupportLink(.faq)
+                }
+                AccountLinkRow(icon: "envelope.fill", label: "Contact Us") {
+                    openSupportLink(.contact)
+                }
+                AccountLinkRow(icon: "doc.text.fill", label: "Privacy Policy") {
+                    openSupportLink(.privacy)
+                }
+                AccountLinkRow(icon: "doc.fill", label: "Terms of Service") {
+                    openSupportLink(.terms)
+                }
             }
 
             // Sign out + delete
@@ -297,10 +341,18 @@ struct AccountView: View {
 
             // Support even when signed out
             AccountSection(title: "SUPPORT") {
-                AccountLinkRow(icon: "questionmark.circle.fill", label: "Help & FAQ")
-                AccountLinkRow(icon: "envelope.fill", label: "Contact Us")
-                AccountLinkRow(icon: "doc.text.fill", label: "Privacy Policy")
-                AccountLinkRow(icon: "doc.fill", label: "Terms of Service")
+                AccountLinkRow(icon: "questionmark.circle.fill", label: "Help & FAQ") {
+                    openSupportLink(.faq)
+                }
+                AccountLinkRow(icon: "envelope.fill", label: "Contact Us") {
+                    openSupportLink(.contact)
+                }
+                AccountLinkRow(icon: "doc.text.fill", label: "Privacy Policy") {
+                    openSupportLink(.privacy)
+                }
+                AccountLinkRow(icon: "doc.fill", label: "Terms of Service") {
+                    openSupportLink(.terms)
+                }
             }
 
             Text("ykno?? · version 1.0")
@@ -326,6 +378,62 @@ struct AccountView: View {
             return "\(hours)h \(minutes)m"
         }
         return "\(minutes)m"
+    }
+
+    private enum SupportLink {
+        case faq
+        case contact
+        case privacy
+        case terms
+    }
+
+    private func openSupportLink(_ link: SupportLink) {
+        switch link {
+        case .privacy:
+            activeLegalDocument = .privacy
+        case .terms:
+            activeLegalDocument = .terms
+        case .faq, .contact:
+            // Replace with real URLs once the website is live:
+            // case .faq: openURL(URL(string: "https://ykno.app/faq")!)
+            // case .contact: openURL(URL(string: "mailto:support@ykno.app")!)
+            showComingSoonAlert = true
+        }
+    }
+
+    private func refreshPreferenceStatuses() async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        notificationsStatusText = notificationsText(for: settings.authorizationStatus)
+        locationStatusText = locationText(for: CLLocationManager.authorizationStatus())
+    }
+
+    private func notificationsText(for status: UNAuthorizationStatus) -> String {
+        switch status {
+        case .authorized: return "Allowed"
+        case .denied: return "Denied"
+        case .notDetermined: return "Not requested"
+        case .provisional: return "Provisional"
+        case .ephemeral: return "Temporary"
+        @unknown default: return "Unknown"
+        }
+    }
+
+    private func locationText(for status: CLAuthorizationStatus) -> String {
+        switch status {
+        case .authorizedAlways: return "Always"
+        case .authorizedWhenInUse: return "While Using"
+        case .denied: return "Denied"
+        case .restricted: return "Restricted"
+        case .notDetermined: return "Not requested"
+        @unknown default: return "Unknown"
+        }
+    }
+
+    private func openAppSettings() {
+        #if canImport(UIKit)
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        openURL(url)
+        #endif
     }
 }
 
@@ -393,9 +501,10 @@ private struct AccountRow: View {
 private struct AccountLinkRow: View {
     let icon: String
     let label: String
+    var action: () -> Void
 
     var body: some View {
-        Button(action: {}) {
+        Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: icon)
                     .font(.system(size: 13, weight: .medium))
@@ -419,6 +528,39 @@ private struct AccountLinkRow: View {
             }
         }
         .buttonStyle(.plain)
+    }
+}
+
+private struct AccountJourneyRow: View {
+    let journey: JourneyRecord
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "map.fill")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(DS.accent)
+                .frame(width: 22)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(journey.startDate, format: .dateTime.day().month().year())
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(DS.label)
+                Text("\(Int(journey.durationSec / 60)) min · \(Int(journey.finalPay)) rewards")
+                    .font(.system(size: 12))
+                    .foregroundColor(DS.labelDim)
+            }
+
+            Spacer()
+
+            Text("Streak \(journey.streakDays)")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(DS.labelDim)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
+        .overlay(alignment: .bottom) {
+            DS.separator.frame(height: 0.5).padding(.leading, 50)
+        }
     }
 }
 

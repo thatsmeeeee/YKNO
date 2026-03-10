@@ -75,6 +75,7 @@ final class SessionCoordinator: ObservableObject {
     private let paywallCoordinator: PaywallCoordinator
     private let networkMonitor: NetworkMonitor
     private let retryEngine: RetryEngine
+    private let locationRecovery = LocationRecoveryManager()
 
     private var currentSession: FocusSession?
     private var completionEligible = false
@@ -84,6 +85,7 @@ final class SessionCoordinator: ObservableObject {
     private var offerCache: [Double: [RouteOffer]] = [:]
     private var stateMachine = SessionStateMachine()
     private var networkStateTask: Task<Void, Never>?
+    private var lastDisplayFrameCoordinate: CLLocationCoordinate2D?
 
     // MARK: – State transition helper
     /// Routes all state changes through the state machine.
@@ -113,7 +115,7 @@ final class SessionCoordinator: ObservableObject {
         gating: FreemiumGating,
         paywallCoordinator: PaywallCoordinator,
         networkMonitor: NetworkMonitor? = nil,
-        retryEngine: RetryEngine = RetryEngine()
+        retryEngine: RetryEngine? = nil
     ) {
         self.locationService = locationService
         self.poiService = poiService
@@ -123,7 +125,7 @@ final class SessionCoordinator: ObservableObject {
         self.gating = gating
         self.paywallCoordinator = paywallCoordinator
         self.networkMonitor = networkMonitor ?? NetworkMonitor()
-        self.retryEngine = retryEngine
+        self.retryEngine = retryEngine ?? RetryEngine()
         #if DEBUG
         self.initialCameraCoordinate = fixedTestCoordinate
         #else
@@ -134,7 +136,7 @@ final class SessionCoordinator: ObservableObject {
     @MainActor
     convenience init() {
         self.init(
-            locationService: LocationService(),
+            locationService: LocationServiceProvider.make(),
             poiService: POIService(),
             routingService: RoutingService(),
             playbackEngine: RoutePlaybackEngine(),
@@ -500,6 +502,10 @@ final class SessionCoordinator: ObservableObject {
             rewardTier: journeyIndex
         )
 
+        Task {
+            await NotificationService.shared.scheduleStreakReminderIfAllowed(streakDays: result.streakDays)
+        }
+
         // Evaluate paywall after completion (wow moment / high engagement)
         paywallCoordinator.evaluateAfterCompletion()
     }
@@ -545,11 +551,13 @@ final class SessionCoordinator: ObservableObject {
         #if DEBUG
         if useFixedTestStart, let fixedTestCoordinate {
             statusMessage = UIStrings.Session.testPragueStart
-            return CLLocation(latitude: fixedTestCoordinate.latitude, longitude: fixedTestCoordinate.longitude)
+            let location = CLLocation(latitude: fixedTestCoordinate.latitude, longitude: fixedTestCoordinate.longitude)
+            locationRecovery.updateLastKnownLocation(location)
+            return location
         }
         #endif
         
-        return try await retryEngine.execute(
+        let location = try await retryEngine.execute(
             {
                 try await self.locationService.currentLocation(timeout: 8)
             },
@@ -571,6 +579,9 @@ final class SessionCoordinator: ObservableObject {
                 self.statusMessage = "Finding your location... (attempt \(attempt))"
             }
         )
+        
+        locationRecovery.updateLastKnownLocation(location)
+        return location
     }
 
     private func gatherOffers(
@@ -708,11 +719,13 @@ final class SessionCoordinator: ObservableObject {
         var failCount = 0
         var iterator = shortlisted.makeIterator()
 
+        let routing = routingService
         await withTaskGroup(of: RouteResult?.self) { group in
             func enqueueNext() {
                 guard let candidate = iterator.next() else { return }
-                group.addTask { [routingService] in
-                    guard let plan = try? await routingService.buildRoute(
+                group.addTask {
+                    let service = routing
+                    guard let plan = try? await service.buildRoute(
                         from: source,
                         to: candidate.coordinate,
                         destinationName: candidate.name
@@ -937,6 +950,8 @@ final class SessionCoordinator: ObservableObject {
         resetToken = UUID()
         lastPersistDate = .distantPast
         lastPersistProgressBucket = -1
+        lastDisplayFrameCoordinate = nil
+        locationRecovery.reset()
         if clearPersistence {
             store.clear()
             Task {
@@ -955,6 +970,8 @@ final class SessionCoordinator: ObservableObject {
         progress = 1
         lastPersistDate = .distantPast
         lastPersistProgressBucket = -1
+        lastDisplayFrameCoordinate = nil
+        locationRecovery.reset()
         store.clear()
         Task {
             let storage = StorageFactory.make()
@@ -996,6 +1013,17 @@ final class SessionCoordinator: ObservableObject {
         playbackFrame = frame
         progress = frame.progress
         statusMessage = UIStrings.Session.drivingTo(destinationName)
+        lastDisplayFrameCoordinate = frame.coordinate
+        
+        // Check location recovery status
+        if locationRecovery.isRecoveryExpired(maxDurationSec: 30) {
+            Self.logger.error("location_recovery_expired aborting_session")
+            statusMessage = "Lost location signal. Session stopped."
+            stopSession(userInitiated: false)
+            Analytics.errorOccurred("session", message: "Location unavailable for 30+ seconds", errorCode: .sessionLocationTimeout)
+            return
+        }
+        
         if frame.progress >= 1 {
             markCompletedIfEligible()
         } else {
@@ -1082,15 +1110,17 @@ final class SessionCoordinator: ObservableObject {
         networkStateTask = Task {
             var previousState = networkMonitor.isConnected
             Self.logger.info("network_monitoring_started connected=\(previousState)")
-            
-            for await _ in AsyncStream<Void> { continuation in
+
+            let networkChanges = AsyncStream<Void>(bufferingPolicy: .unbounded) { continuation in
                 let cancellable = networkMonitor.objectWillChange.sink { _ in
                     continuation.yield()
                 }
-                continuation.onTermination = { _ in
+                continuation.onTermination = { @Sendable (_: AsyncStream<Void>.Continuation.Termination) in
                     cancellable.cancel()
                 }
-            } {
+            }
+            
+            for await _ in networkChanges {
                 // Check if network state changed
                 let currentState = networkMonitor.isConnected
                 if currentState != previousState {
