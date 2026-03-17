@@ -2,7 +2,10 @@ import SwiftUI
 
 @main
 @MainActor
-struct ykno__App: App {
+struct YKNOApp: App {
+#if canImport(UIKit)
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+#endif
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var coordinator = SessionCoordinator()
     @StateObject private var auth    = AuthService()

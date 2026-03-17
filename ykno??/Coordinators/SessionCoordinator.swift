@@ -26,20 +26,14 @@ struct SuggestedPlace {
 
 @MainActor
 final class SessionCoordinator: ObservableObject {
-    private static let logger = Logger(subsystem: "com.ykno.focus", category: "offer-search")
+    private static let logger = Logger(subsystem: "com.ykno.focus", category: "session-coordinator")
+    private static let storageLogger = Logger(subsystem: "com.ykno.focus", category: "storage")
 
     @Published private(set) var state: SessionState = .idle
     @Published private(set) var uiPhase: UIFocusPhase = .preStart
     @Published var showBottomPanel: Bool = true
     @Published var isStartLoading: Bool = false
     @Published private(set) var isOffersLoading: Bool = false
-    #if DEBUG
-    @Published var useFixedTestStart: Bool = true
-    let fixedTestCoordinate: CLLocationCoordinate2D? = CLLocationCoordinate2D(latitude: 50.0755, longitude: 14.4378)
-    #else
-    let useFixedTestStart: Bool = false
-    let fixedTestCoordinate: CLLocationCoordinate2D? = nil
-    #endif
     @Published private(set) var statusMessage: String = UIStrings.Session.ready
     @Published private(set) var suggestedDestinations: [String] = []
     @Published private(set) var suggestedPlaces: [SuggestedPlace] = []
@@ -67,8 +61,8 @@ final class SessionCoordinator: ObservableObject {
     }
 
     private let locationService: LocationServicing
-    private let poiService: POIServicing
     private let routingService: RoutingServicing
+    private let offerSearchService: OfferSearching
     private let playbackEngine: RoutePlaybackEngine
     private let store: SessionStore
     private let gating: FreemiumGating
@@ -108,8 +102,8 @@ final class SessionCoordinator: ObservableObject {
 
     init(
         locationService: LocationServicing,
-        poiService: POIServicing,
         routingService: RoutingServicing,
+        offerSearchService: OfferSearching,
         playbackEngine: RoutePlaybackEngine,
         store: SessionStore,
         gating: FreemiumGating,
@@ -118,16 +112,17 @@ final class SessionCoordinator: ObservableObject {
         retryEngine: RetryEngine? = nil
     ) {
         self.locationService = locationService
-        self.poiService = poiService
         self.routingService = routingService
         self.playbackEngine = playbackEngine
         self.store = store
         self.gating = gating
         self.paywallCoordinator = paywallCoordinator
+        let resolvedRetry = retryEngine ?? RetryEngine()
+        self.retryEngine = resolvedRetry
         self.networkMonitor = networkMonitor ?? NetworkMonitor()
-        self.retryEngine = retryEngine ?? RetryEngine()
+        self.offerSearchService = offerSearchService
         #if DEBUG
-        self.initialCameraCoordinate = fixedTestCoordinate
+        self.initialCameraCoordinate = DebugSettings.fixedTestCoordinate
         #else
         self.initialCameraCoordinate = nil
         #endif
@@ -135,17 +130,26 @@ final class SessionCoordinator: ObservableObject {
 
     @MainActor
     convenience init() {
+        let poiService = POIService()
+        let routingService = RoutingService()
+        let retryEngine = RetryEngine()
         self.init(
             locationService: LocationServiceProvider.make(),
-            poiService: POIService(),
-            routingService: RoutingService(),
+            routingService: routingService,
+            offerSearchService: OfferSearchService(
+                poiService: poiService,
+                routingService: routingService,
+                retryEngine: retryEngine,
+                gating: FreemiumGating.shared
+            ),
             playbackEngine: RoutePlaybackEngine(),
             store: SessionStore(),
             gating: FreemiumGating.shared,
-            paywallCoordinator: PaywallCoordinator.shared
+            paywallCoordinator: PaywallCoordinator.shared,
+            retryEngine: retryEngine
         )
         #if DEBUG
-        self.initialCameraCoordinate = fixedTestCoordinate
+        self.initialCameraCoordinate = DebugSettings.fixedTestCoordinate
         #else
         self.initialCameraCoordinate = nil
         #endif
@@ -197,7 +201,11 @@ final class SessionCoordinator: ObservableObject {
         selectedOfferRouteCoordinates = []
         suggestedDestinations = []
         suggestedPlaces = []
-        initialCameraCoordinate = useFixedTestStart ? fixedTestCoordinate : nil
+        #if DEBUG
+        initialCameraCoordinate = DebugSettings.useFixedTestStart ? DebugSettings.fixedTestCoordinate : nil
+        #else
+        initialCameraCoordinate = nil
+        #endif
 
         do {
             let sourceLocation = try await resolveSourceLocation()
@@ -206,10 +214,11 @@ final class SessionCoordinator: ObservableObject {
 
             let targetDuration = targetETAMinutes * 60
             Self.logger.info("offer_search_start target_min=\(self.targetETAMinutes, format: .fixed(precision: 1))")
-            let offers = try await gatherOffers(
-                sourceLocation: sourceLocation,
+            let offers = try await offerSearchService.search(
+                from: sourceLocation,
                 targetDuration: targetDuration,
-                attemptToken: attemptToken
+                isCancelled: { !self.isCurrentStartAttempt(attemptToken) },
+                onStatus: { msg in Task { @MainActor in self.statusMessage = msg } }
             )
             guard isCurrentStartAttempt(attemptToken) else { return }
             guard !offers.isEmpty else {
@@ -402,18 +411,22 @@ final class SessionCoordinator: ObservableObject {
 
         // 2. Fallback: try storage for cross-device recovery
         let storage = StorageFactory.make()
-        if let cloudSnapshot = try? await storage.fetchActiveSession() {
-            store.save(snapshot: cloudSnapshot)
-            stateMachine.forceSet(.aborted)
-            state = stateMachine.current
-            uiPhase = .preStart
-            statusMessage = UIStrings.Session.sessionFromAnotherDeviceStopped
-            rewardUnlocked = false
-            completionEligible = false
-            isStartLoading = false
-            isOffersLoading = false
-            showBottomPanel = true
-            teardownSession(clearPersistence: true)
+        do {
+            if let cloudSnapshot = try await storage.fetchActiveSession() {
+                store.save(snapshot: cloudSnapshot)
+                stateMachine.forceSet(.aborted)
+                state = stateMachine.current
+                uiPhase = .preStart
+                statusMessage = UIStrings.Session.sessionFromAnotherDeviceStopped
+                rewardUnlocked = false
+                completionEligible = false
+                isStartLoading = false
+                isOffersLoading = false
+                showBottomPanel = true
+                teardownSession(clearPersistence: true)
+            }
+        } catch {
+            Self.storageLogger.error("storage_error: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -433,7 +446,11 @@ final class SessionCoordinator: ObservableObject {
             if state == .running, let snapshot = store.load() {
                 Task {
                     let storage = StorageFactory.make()
-                    try? await storage.saveActiveSession(snapshot)
+                    do {
+                        try await storage.saveActiveSession(snapshot)
+                    } catch {
+                        Self.storageLogger.error("storage_error: \(error.localizedDescription, privacy: .public)")
+                    }
                 }
             }
         @unknown default:
@@ -482,7 +499,11 @@ final class SessionCoordinator: ObservableObject {
         completedResult = result
         Task {
             let storage = StorageFactory.make()
-            try? await storage.saveJourney(session, result: result)
+            do {
+                try await storage.saveJourney(session, result: result)
+            } catch {
+                Self.storageLogger.error("storage_error: \(error.localizedDescription, privacy: .public)")
+            }
         }
         setState(.completed)
         uiPhase = .completed
@@ -529,7 +550,11 @@ final class SessionCoordinator: ObservableObject {
         isPaused            = false
         isStartLoading      = false
         isOffersLoading     = false
-        initialCameraCoordinate = useFixedTestStart ? fixedTestCoordinate : nil
+        #if DEBUG
+        initialCameraCoordinate = DebugSettings.useFixedTestStart ? DebugSettings.fixedTestCoordinate : nil
+        #else
+        initialCameraCoordinate = nil
+        #endif
         resetToken          = UUID()
         cameraTransitionToken = UUID()
         statusMessage       = UIStrings.Session.ready
@@ -549,9 +574,12 @@ final class SessionCoordinator: ObservableObject {
 
     private func resolveSourceLocation() async throws -> CLLocation {
         #if DEBUG
-        if useFixedTestStart, let fixedTestCoordinate {
+        if DebugSettings.useFixedTestStart {
             statusMessage = UIStrings.Session.testPragueStart
-            let location = CLLocation(latitude: fixedTestCoordinate.latitude, longitude: fixedTestCoordinate.longitude)
+            let location = CLLocation(
+                latitude: DebugSettings.fixedTestCoordinate.latitude,
+                longitude: DebugSettings.fixedTestCoordinate.longitude
+            )
             locationRecovery.updateLastKnownLocation(location)
             return location
         }
@@ -582,331 +610,6 @@ final class SessionCoordinator: ObservableObject {
         
         locationRecovery.updateLastKnownLocation(location)
         return location
-    }
-
-    private func gatherOffers(
-        sourceLocation: CLLocation,
-        targetDuration: TimeInterval,
-        attemptToken: UInt64
-    ) async throws -> [RouteOffer] {
-        let sourceCoordinate = sourceLocation.coordinate
-        let toleranceBands = OfferSearchTuning.toleranceBands
-        var aggregate: [RouteOffer] = []
-
-        for tier in 0..<toleranceBands.count {
-            guard isCurrentStartAttempt(attemptToken) else { return [] }
-            
-            let tierLabel = tier == 0 ? "Nearby" : tier == 1 ? "Wider area" : "Extended area"
-            statusMessage = UIStrings.Session.searchingTier(tierLabel)
-            Self.logger.debug("gatherOffers_tier_start tier=\(tier) targetDur=\(Int(targetDuration))sec")
-            
-            let candidates = try await retryEngine.execute(
-                {
-                    try await self.poiService.findCandidates(
-                        around: sourceLocation,
-                        maxResults: OfferSearchTuning.perTierCandidateLimit,
-                        targetDuration: targetDuration,
-                        tier: tier
-                    )
-                },
-                isTransient: { error in
-                    // Retry network errors, not location errors
-                    !(error is LocationError)
-                },
-                onRetry: { attempt, delay in
-                    Self.logger.warning("poi_search_retry tier=\(tier) attempt=\(attempt) delay_sec=\(String(format: "%.2f", delay))")
-                    self.statusMessage = "Finding nearby places... (retry)"
-                }
-            )
-            
-            guard isCurrentStartAttempt(attemptToken) else { return [] }
-            Self.logger.debug("gatherOffers_tier tier=\(tier) candidates=\(candidates.count)")
-            if candidates.isEmpty {
-                Self.logger.debug("gatherOffers_tier_skip tier=\(tier) no candidates, continuing")
-                continue
-            }
-
-            let tolerance = toleranceBands[min(tier, toleranceBands.count - 1)]
-            Self.logger.debug("gatherOffers_routing_start tier=\(tier) candidates=\(candidates.count) tolerance=\(String(format: "%.2f", tolerance))")
-            
-            // Timeout pro routing tier
-            let tierOffers: [RouteOffer]
-            do {
-                tierOffers = try await withThrowingTaskGroup(of: [RouteOffer].self) { group in
-                    group.addTask {
-                        await self.rankedOffersForCandidates(
-                            from: sourceCoordinate,
-                            candidates: candidates,
-                            targetDuration: targetDuration,
-                            tolerance: tolerance,
-                            isFallbackTier: tier > 0
-                        )
-                    }
-                    group.addTask {
-                        try await Task.sleep(nanoseconds: UInt64(OfferSearchTuning.routingTimeoutSec * 1_000_000_000))
-                        throw SessionError.searchTimeout
-                    }
-                    if let result = try await group.next() {
-                        group.cancelAll()
-                        return result
-                    }
-                    return []
-                }
-            } catch is CancellationError {
-                return []
-            } catch {
-                Self.logger.warning("gatherOffers_routing_timeout tier=\(tier)")
-                // Pokud timeout, ale máme už nějaké offers, vrať je
-                if !aggregate.isEmpty {
-                    return aggregate
-                }
-                throw error
-            }
-            
-            Self.logger.debug("gatherOffers_routing_done tier=\(tier) offers=\(tierOffers.count)")
-            aggregate = mergeOffers(primary: aggregate, incoming: tierOffers)
-            Self.logger.debug("gatherOffers_tier_result tier=\(tier) offers=\(tierOffers.count) aggregate=\(aggregate.count)")
-            
-            // Early exit pokud máme dost nabídek
-            if aggregate.count >= OfferSearchTuning.targetOfferCount {
-                Self.logger.debug("gatherOffers_tier_threshold tier=\(tier) reached target, returning \(aggregate.count) offers")
-                return Array(aggregate.prefix(OfferSearchTuning.targetOfferCount))
-            }
-            
-            // Note: we do NOT short-circuit on tier-0 results — always try all tiers
-            // until targetOfferCount is reached so we consistently surface 3 offers.
-        }
-
-        Self.logger.debug("gatherOffers_complete aggregate=\(aggregate.count) tolerance=\(toleranceBands.count)")
-        return Array(aggregate.prefix(OfferSearchTuning.targetOfferCount))
-    }
-
-    private func rankedOffersForCandidates(
-        from source: CLLocationCoordinate2D,
-        candidates: [POICandidate],
-        targetDuration: TimeInterval,
-        tolerance: Double,
-        isFallbackTier: Bool
-    ) async -> [RouteOffer] {
-
-        // Take the best-distance-matched candidates (sorted inside balancedCandidates)
-        // and send only `maxRoutingCandidates` to MKDirections to avoid rate limiting.
-        let shortlisted = balancedCandidates(
-            from: candidates,
-            targetDuration: targetDuration,
-            limit: OfferSearchTuning.maxRoutingCandidates
-        ).filter {
-            CLLocationCoordinate2DIsValid($0.coordinate) &&
-            $0.coordinate.latitude.isFinite &&
-            $0.coordinate.longitude.isFinite
-        }
-
-        // Capture helpers as local values to avoid actor-isolation issues inside tasks
-        let makeEtaBand: (TimeInterval) -> ETABand = { sec in
-            let m = sec / 60
-            if m < 15 { return .short }
-            if m <= 30 { return .medium }
-            return .long
-        }
-
-        struct RouteResult {
-            let plan: RoutePlan
-            let candidateDistance: CLLocationDistance
-        }
-
-        var rawResults: [RouteResult] = []
-        var successCount = 0
-        var failCount = 0
-        var iterator = shortlisted.makeIterator()
-
-        let routing = routingService
-        await withTaskGroup(of: RouteResult?.self) { group in
-            func enqueueNext() {
-                guard let candidate = iterator.next() else { return }
-                group.addTask {
-                    let service = routing
-                    guard let plan = try? await service.buildRoute(
-                        from: source,
-                        to: candidate.coordinate,
-                        destinationName: candidate.name
-                    ) else { return nil }
-                    return RouteResult(plan: plan, candidateDistance: candidate.distance)
-                }
-            }
-
-            for _ in 0..<min(OfferSearchTuning.maxRoutingConcurrency, shortlisted.count) {
-                enqueueNext()
-            }
-            for await result in group {
-                if let result {
-                    successCount += 1
-                    rawResults.append(result)
-                } else {
-                    failCount += 1
-                }
-                enqueueNext()
-            }
-        }
-
-        let built: [RouteOffer] = rawResults.map { r in
-            let deviation = abs(r.plan.expectedTravelTime - targetDuration) / max(targetDuration, 1)
-            let band  = makeEtaBand(r.plan.expectedTravelTime)
-            let price = priceEstimate(for: r.plan, distanceMeters: r.candidateDistance)
-            return RouteOffer(
-                id: r.plan.id,
-                plan: r.plan,
-                etaSec: r.plan.expectedTravelTime,
-                distanceMeters: r.candidateDistance,
-                priceEstimate: price,
-                deviationFromTarget: deviation,
-                etaBand: band,
-                isFallbackTier: isFallbackTier
-            )
-        }
-
-        Self.logger.debug("offer_route_build candidates=\(shortlisted.count) success=\(successCount) failed=\(failCount)")
-
-        // Sort by closeness to target ETA; respect floor only for long sessions
-        let etaFloor = targetDuration >= OfferSearchTuning.longEtaThresholdSec
-            ? targetDuration * OfferSearchTuning.longEtaFloorRatio : 0
-
-        var pool = built.filter { $0.deviationFromTarget <= tolerance && $0.etaSec >= etaFloor }
-        if pool.isEmpty { pool = built.filter { $0.etaSec >= etaFloor } }
-        if pool.isEmpty { pool = built }  // last resort: any route is better than nothing
-
-        pool.sort { abs($0.etaSec - targetDuration) < abs($1.etaSec - targetDuration) }
-        return pool
-    }
-
-    private func balancedCandidates(
-        from candidates: [POICandidate],
-        targetDuration: TimeInterval,
-        limit: Int
-    ) -> [POICandidate] {
-        guard candidates.count > limit else { return candidates }
-
-        let targetDistance = max(targetDuration * POISearchTuning.estimatedUrbanSpeedMps, 1_200)
-        let shortMax = targetDistance * 0.75
-        let matchMax = targetDistance * 1.35
-
-        var short: [POICandidate] = []
-        var match: [POICandidate] = []
-        var long: [POICandidate] = []
-
-        for candidate in candidates {
-            if candidate.distance < shortMax {
-                short.append(candidate)
-            } else if candidate.distance <= matchMax {
-                match.append(candidate)
-            } else {
-                long.append(candidate)
-            }
-        }
-
-        func byTargetCloseness(_ lhs: POICandidate, _ rhs: POICandidate) -> Bool {
-            abs(lhs.distance - targetDistance) < abs(rhs.distance - targetDistance)
-        }
-
-        short.sort(by: byTargetCloseness)
-        match.sort(by: byTargetCloseness)
-        long.sort(by: byTargetCloseness)
-
-        var selected: [POICandidate] = []
-        selected.reserveCapacity(limit)
-
-        let buckets: [[POICandidate]]
-        if targetDuration >= OfferSearchTuning.longEtaThresholdSec {
-            buckets = [match, long, short]
-        } else {
-            buckets = [match, short, long]
-        }
-
-        var indices = Array(repeating: 0, count: buckets.count)
-
-        while selected.count < limit {
-            var appended = false
-            for i in buckets.indices {
-                let idx = indices[i]
-                guard idx < buckets[i].count else { continue }
-                selected.append(buckets[i][idx])
-                indices[i] += 1
-                appended = true
-                if selected.count >= limit { break }
-            }
-            if !appended { break }
-        }
-
-        if selected.count < limit {
-            var seen = Set(selected.map { "\($0.name)-\($0.coordinate.latitude)-\($0.coordinate.longitude)" })
-            let remaining = candidates.sorted(by: byTargetCloseness)
-            for candidate in remaining where selected.count < limit {
-                let key = "\(candidate.name)-\(candidate.coordinate.latitude)-\(candidate.coordinate.longitude)"
-                if seen.insert(key).inserted {
-                    selected.append(candidate)
-                }
-            }
-        }
-
-        return selected
-    }
-
-    private func etaBand(for etaSec: TimeInterval) -> ETABand {
-        let minutes = etaSec / 60
-        if minutes < 15 { return .short }
-        if minutes <= 30 { return .medium }
-        return .long
-    }
-
-    private func deduplicateOffers(_ offers: [RouteOffer]) -> [RouteOffer] {
-        var seen: Set<String> = []
-        var deduped: [RouteOffer] = []
-        for offer in offers {
-            if seen.insert(offer.id).inserted {
-                deduped.append(offer)
-            }
-        }
-        return deduped
-    }
-
-    private func mergeOffers(primary: [RouteOffer], incoming: [RouteOffer]) -> [RouteOffer] {
-        var merged = primary
-        var seen = Set(primary.map(\.id))
-        for offer in incoming where seen.insert(offer.id).inserted {
-            merged.append(offer)
-        }
-        merged.sort { lhs, rhs in
-            if lhs.deviationFromTarget == rhs.deviationFromTarget {
-                return lhs.etaSec < rhs.etaSec
-            }
-            return lhs.deviationFromTarget < rhs.deviationFromTarget
-        }
-        return merged
-    }
-
-    private func priceEstimate(for plan: RoutePlan, distanceMeters: CLLocationDistance) -> Double {
-        let seed = deterministicSeed(from: plan.id)
-        let breakdown = RewardEngine.shared.rewardBreakdown(
-            etaSec: plan.expectedTravelTime,
-            distanceMeters: distanceMeters,
-            category: "other",
-            searchSeed: seed,
-            token: plan.id,
-            context: .offer,
-            journeyIndex: gating.nextJourneyIndex,
-            userTier: gating.userTier
-        )
-
-        let jitter = Double((seed % 3) - 1)
-        return max(0, round(breakdown.finalPay + jitter))
-    }
-
-    private func deterministicSeed(from routeID: String) -> Int {
-        var hash: UInt64 = 1469598103934665603
-        for byte in routeID.utf8 {
-            hash ^= UInt64(byte)
-            hash &*= 1099511628211
-        }
-        return Int(hash % 10_000)
     }
 
     private func persistSnapshot(force: Bool = false) {
@@ -946,7 +649,11 @@ final class SessionCoordinator: ObservableObject {
         destinationName = ""
         suggestedDestinations = []
         suggestedPlaces = []
-        initialCameraCoordinate = useFixedTestStart ? fixedTestCoordinate : nil
+        #if DEBUG
+        initialCameraCoordinate = DebugSettings.useFixedTestStart ? DebugSettings.fixedTestCoordinate : nil
+        #else
+        initialCameraCoordinate = nil
+        #endif
         resetToken = UUID()
         lastPersistDate = .distantPast
         lastPersistProgressBucket = -1
@@ -956,7 +663,11 @@ final class SessionCoordinator: ObservableObject {
             store.clear()
             Task {
                 let storage = StorageFactory.make()
-                try? await storage.clearActiveSession()
+                do {
+                    try await storage.clearActiveSession()
+                } catch {
+                    Self.storageLogger.error("storage_error: \(error.localizedDescription, privacy: .public)")
+                }
             }
         }
     }
@@ -975,7 +686,11 @@ final class SessionCoordinator: ObservableObject {
         store.clear()
         Task {
             let storage = StorageFactory.make()
-            try? await storage.clearActiveSession()
+            do {
+                try await storage.clearActiveSession()
+            } catch {
+                Self.storageLogger.error("storage_error: \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 

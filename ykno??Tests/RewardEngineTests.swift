@@ -1,5 +1,5 @@
 import XCTest
-@testable import ykno__
+@testable import YKNO
 
 // MARK: - RewardEngine Tests
 

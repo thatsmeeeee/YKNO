@@ -16,13 +16,13 @@
 			containerPortal = 48DF5F022EC604F0001E654A /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = 48DF5F092EC604F0001E654A;
-			remoteInfo = "ykno??";
+			remoteInfo = YKNO;
 		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-		48DF5F0A2EC604F0001E654A /* ykno??.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "ykno??.app"; sourceTree = BUILT_PRODUCTS_DIR; };
-		48DF5F1E2EC604F0001E654A /* ykno??Tests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "ykno??Tests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
+		48DF5F0A2EC604F0001E654A /* YKNO.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = YKNO.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		48DF5F1E2EC604F0001E654A /* YKNOTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = YKNOTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -70,8 +70,8 @@
 		48DF5F0B2EC604F0001E654A /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				48DF5F0A2EC604F0001E654A /* ykno??.app */,
-				48DF5F1E2EC604F0001E654A /* ykno??Tests.xctest */,
+				48DF5F0A2EC604F0001E654A /* YKNO.app */,
+				48DF5F1E2EC604F0001E654A /* YKNOTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -86,9 +86,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		48DF5F092EC604F0001E654A /* ykno?? */ = {
+		48DF5F092EC604F0001E654A /* YKNO */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 48DF5F152EC604F1001E654A /* Build configuration list for PBXNativeTarget "ykno??" */;
+			buildConfigurationList = 48DF5F152EC604F1001E654A /* Build configuration list for PBXNativeTarget "YKNO" */;
 			buildPhases = (
 				48DF5F062EC604F0001E654A /* Sources */,
 				48DF5F072EC604F0001E654A /* Frameworks */,
@@ -101,17 +101,17 @@
 			fileSystemSynchronizedGroups = (
 				48DF5F0C2EC604F0001E654A /* ykno?? */,
 			);
-			name = "ykno??";
+			name = YKNO;
 			packageProductDependencies = (
 				48F880B12F4F6E0C004E913F /* TelemetryDeck */,
 			);
-			productName = "ykno??";
-			productReference = 48DF5F0A2EC604F0001E654A /* ykno??.app */;
+			productName = YKNO;
+			productReference = 48DF5F0A2EC604F0001E654A /* YKNO.app */;
 			productType = "com.apple.product-type.application";
 		};
-		48DF5F222EC604F0001E654A /* ykno??Tests */ = {
+		48DF5F222EC604F0001E654A /* YKNOTests */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 48DF5F272EC604F0001E654A /* Build configuration list for PBXNativeTarget "ykno??Tests" */;
+			buildConfigurationList = 48DF5F272EC604F0001E654A /* Build configuration list for PBXNativeTarget "YKNOTests" */;
 			buildPhases = (
 				48DF5F202EC604F0001E654A /* Sources */,
 				48DF5F212EC604F0001E654A /* Frameworks */,
@@ -124,11 +124,11 @@
 			fileSystemSynchronizedGroups = (
 				48DF5F1F2EC604F0001E654A /* ykno??Tests */,
 			);
-			name = "ykno??Tests";
+			name = YKNOTests;
 			packageProductDependencies = (
 			);
-			productName = "ykno??Tests";
-			productReference = 48DF5F1E2EC604F0001E654A /* ykno??Tests.xctest */;
+			productName = YKNOTests;
+			productReference = 48DF5F1E2EC604F0001E654A /* YKNOTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
 /* End PBXNativeTarget section */
@@ -139,7 +139,7 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
 				LastSwiftUpdateCheck = 2610;
-				LastUpgradeCheck = 2610;
+				LastUpgradeCheck = 2630;
 				TargetAttributes = {
 					48DF5F092EC604F0001E654A = {
 						CreatedOnToolsVersion = 26.1;
@@ -167,8 +167,8 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				48DF5F092EC604F0001E654A /* ykno?? */,
-				48DF5F222EC604F0001E654A /* ykno??Tests */,
+				48DF5F092EC604F0001E654A /* YKNO */,
+				48DF5F222EC604F0001E654A /* YKNOTests */,
 			);
 		};
 /* End PBXProject section */
@@ -203,7 +203,7 @@
 /* Begin PBXTargetDependency section */
 		48DF5F242EC604F0001E654A /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = 48DF5F092EC604F0001E654A /* ykno?? */;
+			target = 48DF5F092EC604F0001E654A /* YKNO */;
 			targetProxy = 48DF5F232EC604F0001E654A /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
@@ -243,6 +243,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -265,6 +266,7 @@
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
@@ -304,6 +306,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -319,6 +322,7 @@
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 			};
 			name = Release;
@@ -331,6 +335,7 @@
 				CODE_SIGN_ENTITLEMENTS = "ykno??/ykno??.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = PDW8N6R2CQ;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -346,7 +351,7 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited)";
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ykno.focus;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -370,6 +375,7 @@
 				CODE_SIGN_ENTITLEMENTS = "ykno??/ykno??.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = PDW8N6R2CQ;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -385,7 +391,7 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited)";
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ykno.focus;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -407,6 +413,7 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -424,7 +431,7 @@
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ykno??.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/ykno??";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/YKNO.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/YKNO";
 			};
 			name = Debug;
 		};
@@ -434,6 +441,7 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -451,7 +459,7 @@
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ykno??.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/ykno??";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/YKNO.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/YKNO";
 			};
 			name = Release;
 		};
@@ -467,7 +475,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		48DF5F152EC604F1001E654A /* Build configuration list for PBXNativeTarget "ykno??" */ = {
+		48DF5F152EC604F1001E654A /* Build configuration list for PBXNativeTarget "YKNO" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				48DF5F162EC604F1001E654A /* Debug */,
@@ -476,7 +484,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		48DF5F272EC604F0001E654A /* Build configuration list for PBXNativeTarget "ykno??Tests" */ = {
+		48DF5F272EC604F0001E654A /* Build configuration list for PBXNativeTarget "YKNOTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				48DF5F252EC604F0001E654A /* Debug */,

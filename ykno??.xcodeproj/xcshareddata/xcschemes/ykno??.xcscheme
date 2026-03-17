@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Scheme
-   LastUpgradeVersion = "2620"
+   LastUpgradeVersion = "2630"
    version = "1.7">
    <BuildAction
       parallelizeBuildables = "YES"
@@ -16,8 +16,8 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "48DF5F092EC604F0001E654A"
-               BuildableName = "ykno??.app"
-               BlueprintName = "ykno??"
+               BuildableName = "YKNO.app"
+               BlueprintName = "YKNO"
                ReferencedContainer = "container:ykno??.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
@@ -36,8 +36,8 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "48DF5F222EC604F0001E654A"
-               BuildableName = "ykno??Tests.xctest"
-               BlueprintName = "ykno??Tests"
+               BuildableName = "YKNOTests.xctest"
+               BlueprintName = "YKNOTests"
                ReferencedContainer = "container:ykno??.xcodeproj">
             </BuildableReference>
          </TestableReference>
@@ -47,7 +47,6 @@
       buildConfiguration = "Debug"
       selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
-      enableThreadSanitizer = "YES"
       launchStyle = "0"
       useCustomWorkingDirectory = "NO"
       ignoresPersistentStateOnLaunch = "NO"
@@ -59,8 +58,8 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "48DF5F092EC604F0001E654A"
-            BuildableName = "ykno??.app"
-            BlueprintName = "ykno??"
+            BuildableName = "YKNO.app"
+            BlueprintName = "YKNO"
             ReferencedContainer = "container:ykno??.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
@@ -76,8 +75,8 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "48DF5F092EC604F0001E654A"
-            BuildableName = "ykno??.app"
-            BlueprintName = "ykno??"
+            BuildableName = "YKNO.app"
+            BlueprintName = "YKNO"
             ReferencedContainer = "container:ykno??.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>

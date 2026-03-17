@@ -1,6 +1,6 @@
 import CoreLocation
 import XCTest
-@testable import ykno__
+@testable import YKNO
 
 @MainActor
 final class LocationRecoveryTests: XCTestCase {

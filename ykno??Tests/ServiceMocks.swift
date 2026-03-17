@@ -2,7 +2,7 @@ import AuthenticationServices
 import CoreLocation
 import Foundation
 @preconcurrency import MapKit
-@testable import ykno__
+@testable import YKNO
 
 @MainActor
 final class MockLocationService: LocationServicing {

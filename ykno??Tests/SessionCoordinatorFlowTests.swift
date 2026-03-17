@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 @preconcurrency import MapKit
 import XCTest
-@testable import ykno__
+@testable import YKNO
 
 @MainActor
 final class SessionCoordinatorFlowTests: XCTestCase {
@@ -30,15 +30,23 @@ final class SessionCoordinatorFlowTests: XCTestCase {
         let store = SessionStore(defaults: defaults)
         let gating = FreemiumGating(defaults: defaults)
         let paywall = PaywallCoordinator(defaults: defaults, gating: gating)
+        let retry = RetryEngine()
+        let offerSearchService = OfferSearchService(
+            poiService: poi,
+            routingService: routing,
+            retryEngine: retry,
+            gating: gating
+        )
 
         let coordinator = SessionCoordinator(
             locationService: location,
-            poiService: poi,
             routingService: routing,
+            offerSearchService: offerSearchService,
             playbackEngine: RoutePlaybackEngine(),
             store: store,
             gating: gating,
-            paywallCoordinator: paywall
+            paywallCoordinator: paywall,
+            retryEngine: retry
         )
 
         await coordinator.loadRouteOffers()

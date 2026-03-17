@@ -1,5 +1,6 @@
 import Foundation
 import CoreLocation
+import OSLog
 
 enum RewardContext {
     case offer
@@ -23,6 +24,7 @@ struct StreakState {
 
 final class RewardEngine {
     static let shared = RewardEngine()
+    private static let storageLogger = Logger(subsystem: "com.ykno.focus", category: "storage")
 
     private enum Keys {
         static let dayStreakCount    = "focus_day_streak_count"
@@ -194,7 +196,11 @@ final class RewardEngine {
         defaults.set(streakState.longestStreak,     forKey: Keys.longestStreak)
         Task {
             let storage = StorageFactory.make()
-            try? await storage.saveStreak(streakState)
+            do {
+                try await storage.saveStreak(streakState)
+            } catch {
+                Self.storageLogger.error("storage_error: \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 

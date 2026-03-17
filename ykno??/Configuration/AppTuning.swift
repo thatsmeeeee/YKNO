@@ -10,7 +10,7 @@ enum OfferSearchTuning {
     static let routingTimeoutSec: TimeInterval = 15  // timeout pro routing jednoho tieru
 
     // Tolerance bands — how far (0–1 = 0–100%) actual ETA may deviate from target
-    static let toleranceBands: [Double] = [0.35, 0.55, 0.80]
+    static let toleranceBands: [Double] = [0.25, 0.40, 0.60]
 
     // Only apply minimum-duration floor for genuinely long (≥40 min) sessions
     static let longEtaThresholdSec: TimeInterval = 40 * 60
@@ -33,7 +33,7 @@ enum POISearchTuning {
     static let minCandidateDistanceMeters: CLLocationDistance = 120
     static let maxKeywordConcurrency = 8
     static let broadFallbackMinimumSpan: CLLocationDegrees = 0.50
-    // Urban routing speed assumed by MKDirections in city conditions (~21 km/h)
-    // Lower than naive 30 km/h because of traffic lights, junctions, speed limits
-    static let estimatedUrbanSpeedMps: Double = 6.0
+    // Urban routing speed assumed for route targeting (~18 km/h)
+    // Slightly conservative so candidate distances are shorter and pacing feels natural.
+    static let estimatedUrbanSpeedMps: Double = 5.0
 }

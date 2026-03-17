@@ -2,21 +2,34 @@
 import SwiftUI
 import CoreLocation
 
+#if canImport(UIKit)
+import UIKit
+#endif
+
 // MARK: - Design Tokens
 
 /// Design System - centrální definice barev, fontů a stylů
 /// Používá tmavou kinematickou paletu s modrým akcentem
 enum DS {
-    // Palette – deep black cinematic base, single cyan accent
-    static let bg          = Color(red: 0.04, green: 0.04, blue: 0.06)
-    static let surface     = Color(red: 0.10, green: 0.10, blue: 0.13)
-    static let accent      = Color(red: 0.22, green: 0.72, blue: 0.96)
-    static let accentDim   = Color(red: 0.22, green: 0.72, blue: 0.96).opacity(0.18)
+    // Palette – blue-black base
+    static let background  = Color(red: 0.02, green: 0.02, blue: 0.06)
+    static let surface     = Color(red: 0.05, green: 0.05, blue: 0.10)
+    static let surface2    = Color(red: 0.06, green: 0.06, blue: 0.13)
+    static let border      = Color(red: 0.09, green: 0.10, blue: 0.16)
+    static let border2     = Color(red: 0.12, green: 0.13, blue: 0.21)
+    static let accent      = Color(red: 0.31, green: 0.56, blue: 0.97)
+    static let accentDim   = Color(red: 0.10, green: 0.16, blue: 0.29)
+    static let textPrimary = Color(red: 0.91, green: 0.92, blue: 0.97)
+    static let textSecondary = Color(red: 0.35, green: 0.36, blue: 0.48)
+    static let textTertiary = Color(red: 0.19, green: 0.20, blue: 0.29)
+
+    // Backwards-compatible aliases
+    static let bg          = background
     static let positive    = Color(red: 0.30, green: 0.86, blue: 0.58)
     static let danger      = Color(red: 1.00, green: 0.36, blue: 0.36)
-    static let label       = Color.white
-    static let labelDim    = Color.white.opacity(0.45)
-    static let separator   = Color.white.opacity(0.08)
+    static let label       = textPrimary
+    static let labelDim    = textSecondary
+    static let separator   = border
 
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight, design: .monospaced)
@@ -56,9 +69,9 @@ struct GlassCard: ViewModifier {
             .background(
                 ZStack {
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(.ultraThinMaterial)
+                        .fill(DS.surface)
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
+                        .strokeBorder(DS.border2, lineWidth: 0.5)
                 }
             )
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
@@ -68,6 +81,45 @@ struct GlassCard: ViewModifier {
 extension View {
     func glassCard(cornerRadius: CGFloat = 18) -> some View {
         modifier(GlassCard(cornerRadius: cornerRadius))
+    }
+}
+
+// MARK: - Press feedback
+
+private enum ButtonHaptics {
+    static func impact() {
+        #if canImport(UIKit)
+        let generator = UIImpactFeedbackGenerator(style: .light)
+        generator.prepare()
+        generator.impactOccurred(intensity: 0.75)
+        #endif
+    }
+}
+
+private struct PressFeedbackButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        PressFeedbackBody(configuration: configuration)
+    }
+
+    private struct PressFeedbackBody: View {
+        let configuration: Configuration
+        @State private var didFire = false
+
+        var body: some View {
+            configuration.label
+                .scaleEffect(configuration.isPressed ? 0.975 : 1.0)
+                .brightness(configuration.isPressed ? -0.02 : 0)
+                .animation(.spring(response: 0.22, dampingFraction: 0.78), value: configuration.isPressed)
+                .onChange(of: configuration.isPressed) { _, isPressed in
+                    if isPressed {
+                        guard !didFire else { return }
+                        didFire = true
+                        ButtonHaptics.impact()
+                    } else {
+                        didFire = false
+                    }
+                }
+        }
     }
 }
 
@@ -189,6 +241,7 @@ struct PremiumPrimaryButton: View {
     let isLoading: Bool
     let isDisabled: Bool
     let action: () -> Void
+    @State private var shimmerProgress: CGFloat = -0.5
 
     var body: some View {
         Button(action: action) {
@@ -206,13 +259,45 @@ struct PremiumPrimaryButton: View {
             .frame(height: 50)
             .font(.system(size: 15, weight: .semibold))
             .foregroundColor(DS.bg)
-            .background(DS.accent)
-            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .background(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .fill(DS.accent)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(DS.border2.opacity(0.35), lineWidth: 0.5)
+                    )
+                    .overlay {
+                        GeometryReader { geo in
+                            LinearGradient(
+                                colors: [
+                                    .clear,
+                                    Color.white.opacity(0.35),
+                                    .clear
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                            .frame(width: geo.size.width * 0.42)
+                            .rotationEffect(.degrees(17))
+                            .offset(x: geo.size.width * shimmerProgress)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .allowsHitTesting(false)
+                    }
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .disabled(isDisabled || isLoading)
         .opacity(isDisabled ? 0.4 : 1.0)
         .scaleEffect(isLoading ? 0.98 : 1.0)
         .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isLoading)
+        .onAppear {
+            shimmerProgress = -0.5
+            withAnimation(.easeInOut(duration: 2.5).delay(1.5).repeatForever(autoreverses: false)) {
+                shimmerProgress = 1.5
+            }
+        }
+        .buttonStyle(PressFeedbackButtonStyle())
         .accessibilityLabel(title)
         .accessibilityHint(isLoading ? "Načítání" : "")
     }
@@ -232,16 +317,17 @@ struct PremiumSecondaryButton: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 50)
                 .font(.system(size: 15, weight: .medium))
-                .foregroundColor(DS.label)
-                .background(DS.separator)
-                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .foregroundColor(DS.textSecondary)
+                .background(DS.surface2)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 13, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(DS.border2, lineWidth: 0.5)
                 )
         }
         .disabled(isDisabled)
         .opacity(isDisabled ? 0.4 : 1.0)
+        .buttonStyle(PressFeedbackButtonStyle())
         .accessibilityLabel(title)
     }
 }
@@ -256,7 +342,20 @@ struct PremiumOfferCard: View {
 
     var body: some View {
         Button(action: onSelect) {
-            HStack(spacing: 0) {
+            HStack(spacing: 12) {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(DS.accentDim)
+                    .frame(width: 36, height: 36)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(DS.border2, lineWidth: 0.5)
+                    )
+                    .overlay {
+                        Image(systemName: etaBandIcon(offer.etaBand))
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(etaBandColor(offer.etaBand))
+                    }
+
                 VStack(alignment: .leading, spacing: 4) {
                     Text(offer.plan.destinationName)
                         .font(.system(size: 15, weight: .semibold))
@@ -266,20 +365,20 @@ struct PremiumOfferCard: View {
                         Text(formattedETA(offer.etaSec))
                         Text("·")
                         Text(formattedDistance(offer.distanceMeters))
+                        Text("·")
+                        HStack(spacing: 3) {
+                            Image(systemName: "eurosign")
+                                .font(.system(size: 9, weight: .semibold))
+                            Text("~€\(estimatedReward(offer.etaSec))")
+                                .font(.system(size: 11, weight: .medium))
+                        }
+                        .foregroundColor(DS.positive.opacity(0.8))
                     }
                     .font(.system(size: 12))
                     .foregroundColor(DS.labelDim)
                 }
 
                 Spacer()
-
-                // Dotted divider
-                HStack(spacing: 3) {
-                    ForEach(0..<5, id: \.self) { _ in
-                        Circle().fill(DS.separator).frame(width: 3, height: 3)
-                    }
-                }
-                .padding(.horizontal, 10)
 
                 Text(etaBandLabel(offer.etaBand))
                     .font(.system(size: 11, weight: .semibold))
@@ -293,13 +392,25 @@ struct PremiumOfferCard: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
             .background(
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .fill(isSelected ? DS.accentDim : DS.separator)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(isSelected ? DS.accentDim : DS.surface2)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .strokeBorder(isSelected ? DS.accent.opacity(0.5) : Color.clear, lineWidth: 0.5)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(isSelected ? DS.accent : DS.border, lineWidth: 0.5)
             )
+            .overlay(alignment: .leading) {
+                if isSelected {
+                    Rectangle()
+                        .fill(DS.accent)
+                        .frame(width: 3)
+                        .clipShape(
+                            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                        )
+                        .padding(.vertical, 5)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
         .animation(.spring(response: 0.25, dampingFraction: 0.8), value: isSelected)
@@ -323,6 +434,16 @@ struct PremiumOfferCard: View {
         case .long:   return DS.accent
         }
     }
+    private func etaBandIcon(_ b: ETABand) -> String {
+        switch b {
+        case .short:  return "hare.fill"
+        case .medium: return "figure.walk"
+        case .long:   return "arrow.triangle.branch"
+        }
+    }
+    private func estimatedReward(_ etaSec: TimeInterval) -> Int {
+        max(1, Int(((etaSec / 60) * 0.5).rounded()))
+    }
 }
 
 // MARK: - PremiumETASlider
@@ -334,9 +455,33 @@ struct PremiumETASlider: View {
     let etaOptions: [Double]
     let isDisabled: Bool
 
+    private let thumbSize: CGFloat = 22
+
     private var fillFraction: Double {
         guard range.upperBound > range.lowerBound else { return 0 }
-        return (value - range.lowerBound) / (range.upperBound - range.lowerBound)
+        let fraction = (value - range.lowerBound) / (range.upperBound - range.lowerBound)
+        return max(0, min(1, fraction))
+    }
+
+    private func valueForLocation(_ x: CGFloat, width: CGFloat) -> Double {
+        guard range.upperBound > range.lowerBound else { return range.lowerBound }
+        let trackInset = thumbSize / 2
+        let trackWidth = max(1, width - thumbSize)
+        let clampedX = min(max(x, trackInset), trackInset + trackWidth)
+        let fraction = Double((clampedX - trackInset) / trackWidth)
+        return range.lowerBound + fraction * (range.upperBound - range.lowerBound)
+    }
+
+    private func snappedValue(_ raw: Double) -> Double {
+        let clamped = min(max(raw, range.lowerBound), range.upperBound)
+        let validOptions = etaOptions.filter { range.contains($0) }
+        if let nearest = validOptions.min(by: { abs($0 - clamped) < abs($1 - clamped) }) {
+            return nearest
+        }
+
+        let step: Double = 5
+        let relative = (clamped - range.lowerBound) / step
+        return (relative.rounded() * step) + range.lowerBound
     }
 
     var body: some View {
@@ -348,7 +493,7 @@ struct PremiumETASlider: View {
                     .foregroundColor(DS.labelDim)
                 Spacer()
                 Text("\(Int(value))")
-                    .font(DS.mono(28, .light))
+                    .font(.system(size: 24, weight: .semibold, design: .default))
                     .foregroundColor(DS.label)
                     .contentTransition(.numericText())
                 Text(" min")
@@ -356,31 +501,52 @@ struct PremiumETASlider: View {
                     .foregroundColor(DS.labelDim)
             }
 
-            ZStack(alignment: .leading) {
-                // Visual track (non-interactive)
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(DS.separator).frame(height: 3)
-                        Capsule()
-                            .fill(DS.accent)
-                            .frame(width: max(6, geo.size.width * fillFraction), height: 3)
-                            .animation(.interactiveSpring(), value: value)
-                    }
-                    .frame(maxHeight: .infinity)
-                }
-                .allowsHitTesting(false)
+            GeometryReader { geo in
+                let trackInset = thumbSize / 2
+                let trackWidth = max(1, geo.size.width - thumbSize)
+                let thumbX = trackInset + CGFloat(fillFraction) * trackWidth
 
-                // Real slider on top – transparent but full hit-area
-                Slider(value: $value, in: range, step: 5)
-                    .tint(.clear)
-                    .disabled(isDisabled)
-                    .accessibilityLabel("Cílový čas příjezdu")
-                    .accessibilityValue("\(Int(value)) minut")
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(DS.separator)
+                        .frame(height: 4)
+                        .padding(.horizontal, trackInset)
+
+                    Capsule()
+                        .fill(DS.accent)
+                        .frame(width: max(8, thumbX - trackInset), height: 4)
+                        .padding(.leading, trackInset)
+                        .animation(.interactiveSpring(response: 0.25, dampingFraction: 0.82), value: value)
+
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: thumbSize, height: thumbSize)
+                        .overlay {
+                            Circle()
+                                .fill(DS.accent.opacity(isDisabled ? 0.45 : 1.0))
+                                .frame(width: 7, height: 7)
+                        }
+                        .position(x: thumbX, y: geo.size.height / 2)
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { gesture in
+                            guard !isDisabled else { return }
+                            let raw = valueForLocation(gesture.location.x, width: geo.size.width)
+                            withAnimation(.interactiveSpring(response: 0.2, dampingFraction: 0.84)) {
+                                value = snappedValue(raw)
+                            }
+                        }
+                )
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Cílový čas příjezdu")
+                .accessibilityValue("\(Int(value)) minut")
             }
             .frame(height: 44)
 
             GeometryReader { geo in
-                let thumbInset: CGFloat = 14
+                let thumbInset = thumbSize / 2
                 let trackWidth = geo.size.width - thumbInset * 2
                 ForEach(etaOptions, id: \.self) { opt in
                     let fraction = (opt - range.lowerBound) / (range.upperBound - range.lowerBound)
@@ -400,6 +566,16 @@ struct PremiumETASlider: View {
             }
             .frame(height: 28)
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 12)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(DS.surface2)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(DS.border, lineWidth: 0.5)
+        )
     }
 }
 
@@ -409,14 +585,83 @@ struct PremiumETASlider: View {
 struct PremiumStatusBadge: View {
     let status: String
     let color: Color
+    @State private var pulsing = false
+    @State private var pausedBlink = false
+
+    private var normalizedStatus: String {
+        status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var isRunning: Bool {
+        normalizedStatus.contains("running") || normalizedStatus.contains("en route")
+    }
+
+    private var isPaused: Bool {
+        normalizedStatus.contains("paused")
+    }
+
+    private var isDone: Bool {
+        normalizedStatus.contains("done") || normalizedStatus.contains("completed")
+    }
+
+    private var badgeBackground: Color {
+        if isPaused { return Color(red: 0.12, green: 0.10, blue: 0.03) }
+        if isRunning || isDone { return DS.accentDim }
+        return DS.surface2
+    }
+
+    private var badgeTextColor: Color {
+        if isPaused { return Color(red: 0.75, green: 0.63, blue: 0.31) }
+        if isRunning || isDone { return DS.accent }
+        return DS.textSecondary
+    }
+
+    private var shouldPulse: Bool {
+        isRunning
+    }
 
     var body: some View {
         HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 6, height: 6)
+            ZStack {
+                if shouldPulse {
+                    Circle()
+                        .fill(DS.accent.opacity(pulsing ? 0 : 0.5))
+                        .frame(width: 14, height: 14)
+                        .scaleEffect(pulsing ? 1.0 : 0.6)
+                        .animation(
+                            .easeInOut(duration: 1.6).repeatForever(autoreverses: true),
+                            value: pulsing
+                        )
+                }
+
+                Circle()
+                    .fill(isPaused ? Color(red: 0.75, green: 0.63, blue: 0.31) : badgeTextColor)
+                    .frame(width: 6, height: 6)
+                    .opacity(isPaused ? (pausedBlink ? 0.25 : 1.0) : 1.0)
+                    .animation(
+                        isPaused ? .easeInOut(duration: 0.9).repeatForever(autoreverses: true) : .default,
+                        value: pausedBlink
+                    )
+            }
             Text(status.uppercased())
-                .font(.system(size: 10, weight: .semibold))
-                .tracking(1.2)
-                .foregroundColor(color)
+                .font(.system(size: 11, weight: .medium))
+                .tracking(0.66)
+                .foregroundColor(badgeTextColor)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(badgeBackground)
+        .clipShape(Capsule())
+        .overlay(
+            Capsule().strokeBorder(DS.border, lineWidth: 0.5)
+        )
+        .onAppear {
+            pulsing = shouldPulse
+            pausedBlink = isPaused
+        }
+        .onChange(of: status) { _, _ in
+            pulsing = shouldPulse
+            pausedBlink = isPaused
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Status: \(status)")
@@ -425,58 +670,66 @@ struct PremiumStatusBadge: View {
 
 // MARK: - Previews
 
-#Preview("Design System Components") {
-    ZStack {
-        DS.bg.ignoresSafeArea()
-        
-        ScrollView {
-            VStack(spacing: 24) {
-                // Timer Gauge
-                PremiumTimerGauge(
-                    remainingTime: 180,
-                    totalDuration: 300,
-                    isRunning: true,
-                    isPaused: false,
-                    onPause: {},
-                    onStop: {}
-                )
-                
-                // Buttons
-                VStack(spacing: 12) {
-                    PremiumPrimaryButton(
-                        title: "Start Route",
-                        isLoading: false,
-                        isDisabled: false,
-                        action: {}
+private struct PremiumDesignSystemPreviewHost: View {
+    @State private var previewETA: Double = 25
+
+    var body: some View {
+        ZStack {
+            DS.bg.ignoresSafeArea()
+
+            ScrollView {
+                VStack(spacing: 24) {
+                    // Timer Gauge
+                    PremiumTimerGauge(
+                        remainingTime: 180,
+                        totalDuration: 300,
+                        isRunning: true,
+                        isPaused: false,
+                        onPause: {},
+                        onStop: {}
                     )
-                    
-                    PremiumSecondaryButton(
-                        title: "Cancel",
-                        isDisabled: false,
-                        action: {}
+
+                    // Buttons
+                    VStack(spacing: 12) {
+                        PremiumPrimaryButton(
+                            title: "Start Route",
+                            isLoading: false,
+                            isDisabled: false,
+                            action: {}
+                        )
+
+                        PremiumSecondaryButton(
+                            title: "Cancel",
+                            isDisabled: false,
+                            action: {}
+                        )
+                    }
+                    .padding(.horizontal, 16)
+
+                    // Status Badges
+                    HStack(spacing: 12) {
+                        PremiumStatusBadge(status: "Active", color: DS.positive)
+                        PremiumStatusBadge(status: "Paused", color: DS.accent)
+                        PremiumStatusBadge(status: "Error", color: DS.danger)
+                    }
+
+                    // ETA Slider Preview
+                    PremiumETASlider(
+                        value: $previewETA,
+                        range: 10...60,
+                        etaOptions: [10, 20, 30, 40, 50, 60],
+                        isDisabled: false
                     )
+                    .padding(.horizontal, 16)
+                    .glassCard()
+                    .padding(.horizontal, 16)
                 }
-                .padding(.horizontal, 16)
-                
-                // Status Badges
-                HStack(spacing: 12) {
-                    PremiumStatusBadge(status: "Active", color: DS.positive)
-                    PremiumStatusBadge(status: "Paused", color: DS.accent)
-                    PremiumStatusBadge(status: "Error", color: DS.danger)
-                }
-                
-                // ETA Slider Preview
-                PremiumETASlider(
-                    value: .constant(25),
-                    range: 10...60,
-                    etaOptions: [10, 20, 30, 40, 50, 60],
-                    isDisabled: false
-                )
-                .padding(.horizontal, 16)
-                .glassCard()
-                .padding(.horizontal, 16)
+                .padding(.vertical, 24)
             }
-            .padding(.vertical, 24)
         }
     }
+}
+
+#Preview("Design System Components") {
+    PremiumDesignSystemPreviewHost()
 }

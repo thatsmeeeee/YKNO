@@ -155,10 +155,16 @@ private struct CountUpText: View {
     @State private var displayed: Double = 0
 
     var body: some View {
-        Text("\(symbol)\(String(format: "%.2f", displayed))")
-            .font(.system(size: 64, weight: .bold, design: .rounded))
+        Text("\(symbol)\(String(format: "%.0f", displayed))")
+            .font(.system(size: 80, weight: .black, design: .rounded))
             .monospacedDigit()
-            .foregroundColor(DS.label)
+            .foregroundStyle(
+                LinearGradient(
+                    colors: [Color.white, DS.accent.opacity(0.85)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
             .onAppear { startCountUp() }
     }
 
@@ -202,9 +208,19 @@ struct CompletionView: View {
 
     @State private var contentVisible = false
     @State private var statsVisible   = false
+    @State private var actionsVisible = false
     @State private var confettiFired  = false
+    @State private var arcProgress: CGFloat = 0
 
     private let haptics = CompletionHaptics()
+
+    private var reduceMotionEnabled: Bool {
+        #if canImport(UIKit)
+        UIAccessibility.isReduceMotionEnabled
+        #else
+        false
+        #endif
+    }
 
     var body: some View {
         ZStack {
@@ -223,13 +239,76 @@ struct CompletionView: View {
                 VStack(spacing: 12) {
                     Text("SESSION COMPLETE")
                         .font(.system(size: 10, weight: .semibold))
-                        .tracking(3.5)
+                        .tracking(4.0)
                         .foregroundColor(DS.labelDim)
 
-                    if contentVisible {
-                        CountUpText(target: result.breakdown.finalPay, symbol: "€")
-                            .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    Spacer().frame(height: 6)
+
+                    ZStack {
+                        Circle()
+                            .stroke(DS.accent.opacity(0.08), lineWidth: 0.5)
+                            .frame(width: 220, height: 220)
+                            .scaleEffect(contentVisible && !reduceMotionEnabled ? 1.0 : 0.85)
+                            .opacity(contentVisible && !reduceMotionEnabled ? 1 : 0)
+                            .animation(.spring(response: 0.9, dampingFraction: 0.7), value: contentVisible)
+                            .allowsHitTesting(false)
+
+                        Circle()
+                            .stroke(DS.accent.opacity(0.15), lineWidth: 0.5)
+                            .frame(width: 180, height: 180)
+                            .scaleEffect(contentVisible && !reduceMotionEnabled ? 1.0 : 0.85)
+                            .opacity(contentVisible && !reduceMotionEnabled ? 1 : 0)
+                            .animation(.spring(response: 0.9, dampingFraction: 0.7), value: contentVisible)
+                            .allowsHitTesting(false)
+
+                        Ellipse()
+                            .fill(
+                                RadialGradient(
+                                    colors: [DS.accent.opacity(0.13), .clear],
+                                    center: .center,
+                                    startRadius: 0,
+                                    endRadius: 150
+                                )
+                            )
+                            .frame(width: 260, height: 120)
+                            .opacity(contentVisible && !reduceMotionEnabled ? 1 : 0)
+                            .animation(.spring(response: 0.58, dampingFraction: 0.84), value: contentVisible)
+                            .allowsHitTesting(false)
+
+                        Circle()
+                            .stroke(DS.border, lineWidth: 8)
+                            .frame(width: 210, height: 210)
+
+                        Circle()
+                            .trim(from: 0, to: arcProgress)
+                            .stroke(
+                                DS.accent,
+                                style: StrokeStyle(lineWidth: 8, lineCap: .round)
+                            )
+                            .frame(width: 210, height: 210)
+                            .rotationEffect(.degrees(-90))
+
+                        VStack(spacing: 2) {
+                            Text(formattedDuration(result.durationSec))
+                                .font(.system(size: 34, weight: .semibold, design: .default))
+                                .monospacedDigit()
+                                .foregroundColor(DS.label)
+
+                            Text("DURATION")
+                                .font(.system(size: 10, weight: .semibold))
+                                .tracking(1.8)
+                                .foregroundColor(DS.labelDim)
+                        }
                     }
+                    .opacity(contentVisible ? 1 : 0)
+                    .offset(y: contentVisible ? 0 : 8)
+                    .animation(.easeOut(duration: 0.45).delay(0.0), value: contentVisible)
+
+                    Rectangle()
+                        .fill(DS.separator)
+                        .frame(width: 44, height: 1)
+                        .opacity(contentVisible ? 1 : 0)
+                        .animation(.spring(response: 0.58, dampingFraction: 0.84), value: contentVisible)
 
                     // Streak badge
                     HStack(spacing: 6) {
@@ -242,6 +321,53 @@ struct CompletionView: View {
                     .padding(.vertical, 7)
                     .background(DS.accentDim)
                     .clipShape(Capsule())
+                    .opacity(contentVisible ? 1 : 0)
+                    .offset(y: contentVisible ? 0 : 8)
+                    .animation(.easeOut(duration: 0.45).delay(0.2), value: contentVisible)
+
+                    HStack(spacing: 6) {
+                        Image(systemName: "medal.fill")
+                        Text(tierLabel)
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(tierColor)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(tierColor.opacity(0.12))
+                    .clipShape(Capsule())
+                    .opacity(contentVisible ? 1 : 0)
+                    .offset(y: contentVisible ? 0 : 8)
+                    .animation(.easeOut(duration: 0.45).delay(0.4), value: contentVisible)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("REWARD")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .tracking(1.5)
+                                    .foregroundColor(DS.accent)
+                                Text(rewardBreakdownSubtitle)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundColor(DS.textTertiary)
+                            }
+                            Spacer()
+                            if contentVisible {
+                                CountUpText(target: result.breakdown.finalPay, symbol: "€")
+                                    .font(.system(size: 40, weight: .black, design: .default))
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(DS.accentDim)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(DS.accent.opacity(0.5), lineWidth: 0.5)
+                    )
+                    .opacity(contentVisible ? 1 : 0)
+                    .offset(y: contentVisible ? 0 : 8)
+                    .animation(.easeOut(duration: 0.45).delay(0.6), value: contentVisible)
 
                     if result.breakdown.freemiumMultiplier < 1 {
                         HStack(spacing: 6) {
@@ -257,36 +383,36 @@ struct CompletionView: View {
                     }
                 }
                 .opacity(contentVisible ? 1 : 0)
-                .scaleEffect(contentVisible ? 1 : 0.88)
-                .animation(.spring(response: 0.55, dampingFraction: 0.78), value: contentVisible)
+                .scaleEffect(contentVisible ? 1 : 0.96)
+                .offset(y: contentVisible ? 0 : 18)
+                .animation(.spring(response: 0.58, dampingFraction: 0.84), value: contentVisible)
 
                 Spacer().frame(height: 44)
 
                 // ── Stats card ────────────────────────────────────────────
                 if statsVisible {
-                    VStack(spacing: 0) {
-                        statRow(icon: "clock.fill",
-                                label: "DURATION",
-                                value: formattedDuration(result.durationSec))
-                        Divider().background(DS.separator)
-                        statRow(icon: "location.fill",
-                                label: "DISTANCE",
-                                value: formattedDistance(result.distanceMeters))
-                        Divider().background(DS.separator)
-                        statRow(icon: "chart.line.uptrend.xyaxis",
-                                label: "ETA BAND",
-                                value: etaBandLabel(result.etaBand),
-                                valueColor: etaBandColor(result.etaBand))
+                    VStack(spacing: 12) {
+                        LazyVGrid(columns: [
+                            GridItem(.flexible(), spacing: 12),
+                            GridItem(.flexible(), spacing: 12)
+                        ], spacing: 12) {
+                            statCard(label: "DURATION", value: formattedDuration(result.durationSec))
+                            statCard(label: "DISTANCE", value: formattedDistance(result.distanceMeters))
+                            statCard(label: "ETA BAND", value: etaBandLabel(result.etaBand), valueColor: etaBandColor(result.etaBand))
+                            statCard(label: "STREAK", value: "\(result.streakDays) day\(result.streakDays == 1 ? "" : "s")")
+                        }
                     }
-                    .glassCard(cornerRadius: 16)
                     .padding(.horizontal, 28)
+                    .opacity(statsVisible ? 1 : 0)
+                    .offset(y: statsVisible ? 0 : 8)
+                    .animation(.easeOut(duration: 0.45).delay(0.8), value: statsVisible)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
 
                 Spacer().frame(height: 28)
 
                 // ── Action buttons ────────────────────────────────────────
-                if statsVisible {
+                if actionsVisible {
                     VStack(spacing: 10) {
                         PremiumPrimaryButton(
                             title: "New Journey",
@@ -311,6 +437,14 @@ struct CompletionView: View {
         .onAppear {
             choreograph()
             Analytics.screenViewed("Completion")
+            if reduceMotionEnabled {
+                arcProgress = 1.0
+            } else {
+                arcProgress = 0
+                withAnimation(.easeOut(duration: 1.3)) {
+                    arcProgress = 1.0
+                }
+            }
         }
     }
 
@@ -336,30 +470,37 @@ struct CompletionView: View {
                 statsVisible = true
             }
         }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.12) {
+            withAnimation(.spring(response: 0.52, dampingFraction: 0.84)) {
+                actionsVisible = true
+            }
+        }
     }
 
     // MARK: – Helpers
 
-    private func statRow(icon: String,
-                         label: String,
-                         value: String,
-                         valueColor: Color = DS.label) -> some View {
-        HStack {
-            Image(systemName: icon)
-                .font(.system(size: 13))
-                .foregroundColor(DS.labelDim)
-                .frame(width: 20)
+    private func statCard(label: String,
+                          value: String,
+                          valueColor: Color = DS.label) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
             Text(label)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: 10, weight: .semibold))
                 .tracking(1.5)
                 .foregroundColor(DS.labelDim)
-            Spacer()
             Text(value)
-                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                .font(.system(size: 16, weight: .semibold, design: .default))
                 .foregroundColor(valueColor)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(DS.surface2)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(DS.border, lineWidth: 0.5)
+        )
     }
 
     private func formattedDuration(_ sec: TimeInterval) -> String {
@@ -386,6 +527,28 @@ struct CompletionView: View {
         case .medium: return DS.positive
         case .long:   return DS.accent
         }
+    }
+
+    private var tierLabel: String {
+        let pay = result.breakdown.finalPay
+        if pay < 12 { return "BRONZE" }
+        if pay < 20 { return "SILVER" }
+        return "GOLD"
+    }
+
+    private var tierColor: Color {
+        let pay = result.breakdown.finalPay
+        if pay < 12 { return Color(red: 0.80, green: 0.50, blue: 0.20) }
+        if pay < 20 { return Color(red: 0.75, green: 0.75, blue: 0.80) }
+        return Color(red: 1.00, green: 0.82, blue: 0.28)
+    }
+
+    private var rewardBreakdownSubtitle: String {
+        "Base \(formatCurrency(result.breakdown.basePay)) · x\(String(format: "%.2f", result.breakdown.streakMultiplier)) streak · x\(String(format: "%.2f", result.breakdown.freemiumMultiplier)) tier"
+    }
+
+    private func formatCurrency(_ amount: Double) -> String {
+        String(format: "€%.0f", amount)
     }
 }
 

@@ -244,11 +244,8 @@ struct MapSceneView: UIViewRepresentable {
             cameraController.updateCamera(for: mapView, frame: frame, animated: false)
         }
         
-        private func updateCarView(_ view: MKAnnotationView, heading: CLLocationDirection) {
-            let radians = CGFloat(heading * .pi / 180.0)
-            UIView.animate(withDuration: 0.12, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
-                view.transform = CGAffineTransform(rotationAngle: radians)
-            }
+        private func updateCarView(_ view: MKAnnotationView, heading _: CLLocationDirection) {
+            view.transform = .identity
         }
 
         private func stabilizedCarHeading(_ newHeading: CLLocationDirection, movedEnough: Bool, progress: Double) -> CLLocationDirection {
@@ -467,8 +464,8 @@ struct MapSceneView: View {
 
     var body: some View {
         Rectangle()
-            .fill(Color.black.opacity(0.08))
-            .overlay(Text("Map unavailable on this platform").font(.footnote).foregroundStyle(.secondary))
+            .fill(DS.surface)
+            .overlay(Text("Map unavailable on this platform").font(.footnote).foregroundStyle(DS.labelDim))
     }
 }
 

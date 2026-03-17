@@ -1,6 +1,6 @@
 import CoreLocation
 import XCTest
-@testable import ykno__
+@testable import YKNO
 
 final class ServiceLayerTests: XCTestCase {
     func test_locationErrorPresentation_containsExpectedMessage() {

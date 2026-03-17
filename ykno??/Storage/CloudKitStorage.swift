@@ -260,8 +260,8 @@ final class CloudKitStorage: StorageService {
             try await deleteAllRecords(ofType: "SavedRoute")
 
             // Delete singleton records
-            try? await privateDB.deleteRecord(withID: streakRecordID)
-            try? await privateDB.deleteRecord(withID: activeSessionRecordID)
+            _ = try? await privateDB.deleteRecord(withID: streakRecordID)
+            _ = try? await privateDB.deleteRecord(withID: activeSessionRecordID)
         } catch {
             throw mapCKError(error, context: "clearUserData")
         }

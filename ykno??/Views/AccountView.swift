@@ -1,5 +1,6 @@
 import AuthenticationServices
 import CoreLocation
+import OSLog
 import SwiftUI
 import UserNotifications
 
@@ -10,6 +11,8 @@ import UIKit
 // MARK: - AccountView
 
 struct AccountView: View {
+    private static let storageLogger = Logger(subsystem: "com.ykno.focus", category: "storage")
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -33,7 +36,6 @@ struct AccountView: View {
     @State private var notificationsStatusText: String = "Unknown"
     @State private var locationStatusText: String = "Unknown"
     @State private var activeLegalDocument: LegalDocument?
-    @State private var showComingSoonAlert = false
 
     var body: some View {
         NavigationStack {
@@ -91,11 +93,6 @@ struct AccountView: View {
             LegalView(document: doc)
                 .presentationDetents([.large])
         }
-        .alert("Coming Soon", isPresented: $showComingSoonAlert) {
-            Button("OK") {}
-        } message: {
-            Text("This section is not available yet. Check back in a future update.")
-        }
         .preferredColorScheme(.dark)
         .task {
             Analytics.screenViewed("Account")
@@ -112,11 +109,14 @@ struct AccountView: View {
             }
 
             // Stats from storage
-            if let journeys = try? await storage.fetchJourneys() {
+            do {
+                let journeys = try await storage.fetchJourneys()
                 totalJourneys = journeys.count
                 totalFocusSeconds = journeys.reduce(0) { $0 + $1.durationSec }
                 totalRewards = Int(journeys.reduce(0.0) { $0 + $1.finalPay }.rounded())
                 journeyHistory = Array(journeys.prefix(8))
+            } catch {
+                Self.storageLogger.error("storage_error: \(error.localizedDescription, privacy: .public)")
             }
 
             // Streak from RewardEngine (local UserDefaults — always available)
@@ -232,7 +232,7 @@ struct AccountView: View {
                 AccountRow(icon: "clock", label: "Total focus time", value: formattedFocusTime(totalFocusSeconds))
                 AccountRow(icon: "flame.fill", label: "Current streak", value: currentStreak > 0 ? "\(currentStreak) day\(currentStreak == 1 ? "" : "s")" : "—")
                 AccountRow(icon: "flame", label: "Longest streak", value: longestStreak > 0 ? "\(longestStreak) days" : "—")
-                AccountRow(icon: "star.fill", label: "Rewards earned", value: "\(totalRewards)", iconColor: Color(red: 1.0, green: 0.82, blue: 0.2))
+                AccountRow(icon: "star.fill", label: "Rewards earned", value: formatReward(Double(totalRewards)), iconColor: Color(red: 1.0, green: 0.82, blue: 0.2))
             }
 
             if !journeyHistory.isEmpty {
@@ -292,7 +292,7 @@ struct AccountView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5)
+                            .strokeBorder(DS.border2, lineWidth: 0.5)
                         )
                 }
 
@@ -307,7 +307,7 @@ struct AccountView: View {
                 }
             }
 
-            Text("ykno?? · version 1.0")
+            Text("YKNO · version 1.0")
                 .font(.system(size: 11))
                 .foregroundColor(DS.labelDim.opacity(0.5))
                 .frame(maxWidth: .infinity)
@@ -355,7 +355,7 @@ struct AccountView: View {
                 }
             }
 
-            Text("ykno?? · version 1.0")
+            Text("YKNO · version 1.0")
                 .font(.system(size: 11))
                 .foregroundColor(DS.labelDim.opacity(0.5))
                 .frame(maxWidth: .infinity)
@@ -389,22 +389,24 @@ struct AccountView: View {
 
     private func openSupportLink(_ link: SupportLink) {
         switch link {
+        case .faq:
+            activeLegalDocument = .faq
+        case .contact:
+            if let url = URL(string: "mailto:support@ykno.app") {
+                openURL(url)
+            }
         case .privacy:
             activeLegalDocument = .privacy
         case .terms:
             activeLegalDocument = .terms
-        case .faq, .contact:
-            // Replace with real URLs once the website is live:
-            // case .faq: openURL(URL(string: "https://ykno.app/faq")!)
-            // case .contact: openURL(URL(string: "mailto:support@ykno.app")!)
-            showComingSoonAlert = true
         }
     }
 
     private func refreshPreferenceStatuses() async {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         notificationsStatusText = notificationsText(for: settings.authorizationStatus)
-        locationStatusText = locationText(for: CLLocationManager.authorizationStatus())
+        let manager = CLLocationManager()
+        locationStatusText = locationText(for: manager.authorizationStatus)
     }
 
     private func notificationsText(for status: UNAuthorizationStatus) -> String {
@@ -457,7 +459,7 @@ private struct AccountSection<Content: View>: View {
             .background(DS.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.07), lineWidth: 0.5)
+                    .strokeBorder(DS.border, lineWidth: 0.5)
             )
         }
     }
@@ -545,7 +547,7 @@ private struct AccountJourneyRow: View {
                 Text(journey.startDate, format: .dateTime.day().month().year())
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(DS.label)
-                Text("\(Int(journey.durationSec / 60)) min · \(Int(journey.finalPay)) rewards")
+                Text("\(Int(journey.durationSec / 60)) min · \(formatReward(journey.finalPay))")
                     .font(.system(size: 12))
                     .foregroundColor(DS.labelDim)
             }

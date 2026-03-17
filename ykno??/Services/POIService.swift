@@ -139,7 +139,7 @@ final class POIService: POIServicing {
         logger.debug("after dedup items=\(deduped.count)")
         
         let minimumDistance = max(POISearchTuning.minCandidateDistanceMeters, 150)
-        // 6 m/s ≈ 21.6 km/h — matches MKDirections urban routing speed
+        // 5 m/s ≈ 18 km/h — conservative urban pacing for more natural route lengths
         let targetDistanceMeters = max(targetDuration * POISearchTuning.estimatedUrbanSpeedMps, 1_200)
         
         var candidates: [POICandidate] = []
