@@ -7,17 +7,21 @@ import XCTest
 final class FreemiumGatingTests: XCTestCase {
 
     private var testDefaults: UserDefaults!
+    private var testSuiteName: String!
     private var gating: FreemiumGating!
 
     override func setUp() {
         super.setUp()
-        testDefaults = UserDefaults(suiteName: "com.ykno.tests.\(UUID().uuidString)")!
+        testSuiteName = "com.ykno.tests.\(UUID().uuidString)"
+        testDefaults = UserDefaults(suiteName: testSuiteName)!
         gating = FreemiumGating(defaults: testDefaults)
     }
 
     override func tearDown() {
-        testDefaults.removePersistentDomain(forName: testDefaults.description)
+        testDefaults.removePersistentDomain(forName: testSuiteName)
+        testSuiteName = nil
         gating = nil
+        testDefaults = nil
         super.tearDown()
     }
 
@@ -92,6 +96,23 @@ final class FreemiumGatingTests: XCTestCase {
         XCTAssertFalse(gating.isSessionLengthLimited(etaMinutes: 90))
     }
 
+    func test_minSessionMinutes_freeIs20() {
+        XCTAssertEqual(gating.minSessionMinutes, FreemiumLimits.freeMinSessionMinutes)
+        XCTAssertEqual(gating.minSessionMinutes, 20, accuracy: 0.001)
+    }
+
+    func test_minSessionMinutes_premiumIs5() {
+        gating.upgradeToPremium()
+        XCTAssertEqual(gating.minSessionMinutes, FreemiumLimits.premiumMinSessionMinutes)
+        XCTAssertEqual(gating.minSessionMinutes, 5, accuracy: 0.001)
+    }
+
+    func test_maxCities_reflectsTier() {
+        XCTAssertEqual(gating.maxCities, FreemiumLimits.freeCityCount)
+        gating.upgradeToPremium()
+        XCTAssertEqual(gating.maxCities, FreemiumLimits.premiumCityCount)
+    }
+
     // MARK: - Diminishing Tier
 
     func test_free_tier1to4_nodiminishing() {
@@ -157,7 +178,10 @@ final class FreemiumGatingTests: XCTestCase {
     }
 
     func test_notActivated_afterActivationWindow() {
-        let oldDate = Calendar.current.date(byAdding: .day, value: -8, to: Date())
+        guard let oldDate = Calendar.current.date(byAdding: .day, value: -8, to: Date()) else {
+            XCTFail("Failed to create reference date for activation-window test.")
+            return
+        }
         testDefaults.set(oldDate, forKey: "freemium_first_launch")
 
         let lateGating = FreemiumGating(defaults: testDefaults)

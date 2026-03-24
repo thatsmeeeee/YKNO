@@ -6,20 +6,18 @@ import Combine
 // Decides WHEN and WHY to show the paywall.
 //
 // Rules:
-// 1. User must have ≥ 3 completed journeys (aligned with activation).
-// 2. Never on D0 (first day).
-// 3. Trigger only on: wow moment (3–4 rides), premium feature attempt, high engagement.
-// 4. Frequency cap: max 1×/24h, 3-day cooldown after dismiss.
-// 5. No guilt messaging.
+// 1. Trigger only on: wow moment (first completion), premium attempt, high engagement.
+// 2. Frequency cap: max 1×/24h, 48h cooldown after dismiss.
+// 3. No guilt messaging.
 
 // MARK: - Paywall Trigger Reason
 
 enum PaywallTrigger: String {
-    /// User completed 3–4 journeys → wow moment.
+    /// User completed first journey → wow moment.
     case wowMoment = "wow_moment"
     /// User attempted a premium feature (longer session, more cities, etc.).
-    case premiumFeatureAttempt = "premium_feature_attempt"
-    /// High engagement: 2+ journeys today after a completion.
+    case premiumAttempt = "premium_attempt"
+    /// High engagement: 5+ completed journeys total.
     case highEngagement = "high_engagement"
 }
 
@@ -48,6 +46,7 @@ enum PaywallCopy {
             body: "No limits on sessions or rewards. Premium lets you ride at your pace.",
             cta: "Unlock Premium"
         ),
+        Variant(headline: "You've had a great focus day", body: "3 sessions done. Premium removes the daily limit so you can keep going whenever you want.", cta: "Unlock Premium"),
     ]
 
     /// Deterministic variant selection based on total journeys (avoids randomness).
@@ -71,7 +70,7 @@ final class PaywallCoordinator: ObservableObject {
     private let defaults: UserDefaults
     private let gating: FreemiumGating
 
-    @Published var shouldShowPaywall = false
+    @Published var isPaywallPresented = false
     @Published private(set) var currentTrigger: PaywallTrigger?
     @Published private(set) var currentCopy: PaywallCopy.Variant?
 
@@ -92,24 +91,13 @@ final class PaywallCoordinator: ObservableObject {
     /// Returns `true` if paywall was triggered and should be displayed.
     @discardableResult
     func evaluate(trigger: PaywallTrigger) -> Bool {
-        // Premium users never see paywall
-        guard !gating.isPremium else { return false }
-
-        // Rule 1: minimum 3 completed journeys
-        guard gating.totalCompletedJourneys >= FreemiumLimits.activationJourneyThreshold else {
-            return false
-        }
-
-        // Rule 2: never on D0
-        guard !gating.isFirstDay else { return false }
-
-        // Rule 3: frequency cap
-        guard passesFrequencyCap() else { return false }
+        // Global gating + frequency checks
+        guard shouldShowPaywall() else { return false }
 
         // All checks passed → show paywall
         currentTrigger = trigger
         currentCopy = PaywallCopy.variant(forJourneyCount: gating.totalCompletedJourneys)
-        shouldShowPaywall = true
+        isPaywallPresented = true
 
         // Record impression
         defaults.set(Date(), forKey: Keys.lastShownDate)
@@ -122,7 +110,7 @@ final class PaywallCoordinator: ObservableObject {
 
     /// Call when user dismisses the paywall without converting.
     func recordDismiss() {
-        shouldShowPaywall = false
+        isPaywallPresented = false
         currentTrigger = nil
         currentCopy = nil
         defaults.set(Date(), forKey: Keys.lastDismissDate)
@@ -131,17 +119,28 @@ final class PaywallCoordinator: ObservableObject {
 
     /// Call when user starts the upgrade flow.
     func recordUpgradeStarted() {
-        shouldShowPaywall = false
+        isPaywallPresented = false
         Analytics.upgradeStarted()
     }
 
     /// Call after successful purchase.
     func recordUpgradeCompleted(plan: String) {
-        shouldShowPaywall = false
+        isPaywallPresented = false
         currentTrigger = nil
         currentCopy = nil
         gating.upgradeToPremium()
         Analytics.upgradeCompleted(plan: plan)
+    }
+
+    /// Pure decision gate for showing paywall (no side effects).
+    func shouldShowPaywall() -> Bool {
+        // Premium users never see paywall
+        guard !gating.isPremium else { return false }
+
+        // Frequency controls
+        guard passesFrequencyCap() else { return false }
+
+        return true
     }
 
     // MARK: - Convenience Triggers
@@ -149,23 +148,28 @@ final class PaywallCoordinator: ObservableObject {
     /// Call after journey completion — checks for wow moment or high engagement.
     func evaluateAfterCompletion() {
         let completed = gating.totalCompletedJourneys
-        let todayCount = gating.journeysToday
 
-        // Wow moment: total 3 or 4 completed journeys
-        if completed == 3 || completed == 4 {
+        // Wow moment: first successful completion
+        if completed == 1 {
             evaluate(trigger: .wowMoment)
             return
         }
 
-        // High engagement: 2+ journeys today
-        if todayCount >= 2 {
+        // High engagement: 5+ completed journeys overall
+        if completed >= 5 {
             evaluate(trigger: .highEngagement)
         }
     }
 
     /// Call when user attempts a premium feature (longer session, more cities, etc.).
     func evaluatePremiumAttempt() {
-        evaluate(trigger: .premiumFeatureAttempt)
+        if evaluate(trigger: .premiumAttempt) {
+            currentCopy = PaywallCopy.Variant(
+                headline: "You've had a great focus day",
+                body: "3 sessions done. Premium removes the daily limit so you can keep going whenever you want.",
+                cta: "Unlock Premium"
+            )
+        }
     }
 
     // MARK: - Private
@@ -179,10 +183,10 @@ final class PaywallCoordinator: ObservableObject {
             if hoursSinceShown < 24 { return false }
         }
 
-        // 3-day cooldown after dismiss
+        // 48h cooldown after dismiss
         if let lastDismiss = defaults.object(forKey: Keys.lastDismissDate) as? Date {
-            let daysSinceDismiss = now.timeIntervalSince(lastDismiss) / 86400
-            if daysSinceDismiss < 3 { return false }
+            let hoursSinceDismiss = now.timeIntervalSince(lastDismiss) / 3600
+            if hoursSinceDismiss < 48 { return false }
         }
 
         return true

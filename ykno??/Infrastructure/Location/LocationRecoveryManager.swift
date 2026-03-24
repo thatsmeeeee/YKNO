@@ -1,13 +1,10 @@
 import CoreLocation
 import Foundation
-import OSLog
 
 /// Handles location recovery strategies during active sessions
 /// Provides graceful degradation when location updates are unavailable
 @MainActor
 final class LocationRecoveryManager {
-    private static let logger = Logger(subsystem: "com.ykno.location", category: "recovery")
-    
     enum RecoveryStrategy {
         /// Use last known location for up to N seconds
         case lastKnownLocation(maxAgeSec: TimeInterval)
@@ -25,10 +22,9 @@ final class LocationRecoveryManager {
     /// Update last known location (call when location service succeeds)
     func updateLastKnownLocation(_ location: CLLocation) {
         self.lastKnownLocation = location
-        self.lastKnownTime = Date()
+        self.lastKnownTime = location.timestamp
         
         if isInRecovery {
-            Self.logger.info("location_recovery_succeeded age_sec=\(self.ageSinceLastKnown)")
             isInRecovery = false
             recoveryStartTime = nil
         }
@@ -39,7 +35,6 @@ final class LocationRecoveryManager {
         guard !isInRecovery else { return }
         isInRecovery = true
         recoveryStartTime = Date()
-        Self.logger.warning("location_recovery_begun")
     }
     
     /// Check if recovery has exceeded maximum duration
@@ -64,24 +59,20 @@ final class LocationRecoveryManager {
     ) -> RecoveryStrategy {
         // If no location ever acquired, must pause
         guard lastKnownLocation != nil else {
-            Self.logger.error("location_recovery_fatal no_location_ever_acquired")
             return .pauseAndAlert
         }
         
         // If last location is very old, pause
         if self.ageSinceLastKnown > lastKnownMaxAgeSec {
-            Self.logger.warning("location_recovery_stale age_sec=\(self.ageSinceLastKnown)")
             return .pauseAndAlert
         }
         
         // If playback is running, estimate from progress
         if isPlaybackActive {
-            Self.logger.info("location_recovery_estimating from_playback age_sec=\(self.ageSinceLastKnown)")
             return .estimateFromPlayback
         }
         
         // Use last known as fallback
-        Self.logger.info("location_recovery_fallback to_last_known age_sec=\(self.ageSinceLastKnown)")
         return .lastKnownLocation(maxAgeSec: lastKnownMaxAgeSec)
     }
     

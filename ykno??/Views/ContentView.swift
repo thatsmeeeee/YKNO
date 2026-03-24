@@ -166,12 +166,12 @@ struct ContentView: View {
                 coordinator.targetETAMinutes = FreemiumLimits.freeMaxSessionMinutes
             }
         }
-        .onChange(of: paywall.shouldShowPaywall) { _, shouldShow in
+        .onChange(of: paywall.isPaywallPresented) { _, shouldShow in
             if shouldShow { activeSheet = .paywall }
             else if case .paywall = activeSheet { activeSheet = nil }
         }
         .onChange(of: activeSheet) { _, newSheet in
-            if newSheet != .paywall && paywall.shouldShowPaywall { paywall.shouldShowPaywall = false }
+            if newSheet != .paywall && paywall.isPaywallPresented { paywall.isPaywallPresented = false }
         }
         .onChange(of: coordinator.uiPhase) { _, newPhase in
 #if canImport(UIKit)

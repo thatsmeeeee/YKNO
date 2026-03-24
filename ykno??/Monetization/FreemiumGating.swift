@@ -20,7 +20,7 @@ enum UserTier: String, Codable {
 
 enum FreemiumLimits {
     /// Journeys per day with full reward (free tier).
-    static let freeFullRewardJourneys = 4
+    static let freeFullRewardJourneys = 3
 
     /// Minimum session length (minutes) for full reward. Anti-exploit.
     static let minFullRewardMinutes: Double = 12
@@ -184,7 +184,7 @@ final class FreemiumGating: ObservableObject {
     var minSessionMinutes: Double {
         isPremium
             ? FreemiumLimits.premiumMinSessionMinutes
-            : FreemiumLimits.minFullRewardMinutes
+            : FreemiumLimits.freeMinSessionMinutes
     }
 
     /// Maximum cities for current tier.

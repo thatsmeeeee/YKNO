@@ -241,7 +241,7 @@ struct PremiumPrimaryButton: View {
     let isLoading: Bool
     let isDisabled: Bool
     let action: () -> Void
-    @State private var shimmerProgress: CGFloat = -0.5
+    @State private var shimmerProgress: CGFloat = -0.8
 
     var body: some View {
         Button(action: action) {
@@ -262,24 +262,44 @@ struct PremiumPrimaryButton: View {
             .background(
                 RoundedRectangle(cornerRadius: 13, style: .continuous)
                     .fill(DS.accent)
+                    .overlay(alignment: .top) {
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color.white.opacity(0.12),
+                                        .clear
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                            .blur(radius: 0.6)
+                    }
                     .overlay(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .strokeBorder(DS.border2.opacity(0.35), lineWidth: 0.5)
                     )
                     .overlay {
                         GeometryReader { geo in
-                            LinearGradient(
-                                colors: [
-                                    .clear,
-                                    Color.white.opacity(0.35),
-                                    .clear
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                            .frame(width: geo.size.width * 0.42)
-                            .rotationEffect(.degrees(17))
-                            .offset(x: geo.size.width * shimmerProgress)
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [
+                                            .clear,
+                                            Color.white.opacity(0.06),
+                                            Color.white.opacity(0.16),
+                                            Color.white.opacity(0.06),
+                                            .clear
+                                        ],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
+                                .frame(width: geo.size.width * 0.55)
+                                .blur(radius: 10)
+                                .rotationEffect(.degrees(10))
+                                .offset(x: geo.size.width * shimmerProgress)
                         }
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .allowsHitTesting(false)
@@ -292,9 +312,9 @@ struct PremiumPrimaryButton: View {
         .scaleEffect(isLoading ? 0.98 : 1.0)
         .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isLoading)
         .onAppear {
-            shimmerProgress = -0.5
-            withAnimation(.easeInOut(duration: 2.5).delay(1.5).repeatForever(autoreverses: false)) {
-                shimmerProgress = 1.5
+            shimmerProgress = -0.8
+            withAnimation(.easeInOut(duration: 3.2).delay(1.2).repeatForever(autoreverses: false)) {
+                shimmerProgress = 1.8
             }
         }
         .buttonStyle(PressFeedbackButtonStyle())
@@ -351,9 +371,9 @@ struct PremiumOfferCard: View {
                             .strokeBorder(DS.border2, lineWidth: 0.5)
                     )
                     .overlay {
-                        Image(systemName: etaBandIcon(offer.etaBand))
+                        Image(systemName: placeIcon(for: offer.plan.destinationName))
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(etaBandColor(offer.etaBand))
+                            .foregroundColor(placeIconColor(for: offer.plan.destinationName))
                     }
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -369,7 +389,7 @@ struct PremiumOfferCard: View {
                         HStack(spacing: 3) {
                             Image(systemName: "eurosign")
                                 .font(.system(size: 9, weight: .semibold))
-                            Text("~€\(estimatedReward(offer.etaSec))")
+                            Text("~€\(estimatedReward(offer))")
                                 .font(.system(size: 11, weight: .medium))
                         }
                         .foregroundColor(DS.positive.opacity(0.8))
@@ -434,15 +454,44 @@ struct PremiumOfferCard: View {
         case .long:   return DS.accent
         }
     }
-    private func etaBandIcon(_ b: ETABand) -> String {
-        switch b {
-        case .short:  return "hare.fill"
-        case .medium: return "figure.walk"
-        case .long:   return "arrow.triangle.branch"
+    private func placeIcon(for destinationName: String) -> String {
+        let name = destinationName.folding(options: .diacriticInsensitive, locale: .current).lowercased()
+
+        if name.contains("gym") || name.contains("fitness") || name.contains("sport") {
+            return "dumbbell.fill"
         }
+        if name.contains("park") || name.contains("garden") || name.contains("forest") {
+            return "tree.fill"
+        }
+        if name.contains("museum") || name.contains("gallery") || name.contains("theatre") || name.contains("theater") || name.contains("cinema") {
+            return "building.columns.fill"
+        }
+        if name.contains("station") || name.contains("metro") || name.contains("airport") || name.contains("tram") {
+            return "tram.fill"
+        }
+        if name.contains("mall") || name.contains("shop") || name.contains("market") || name.contains("store") {
+            return "bag.fill"
+        }
+        if name.contains("restaurant") || name.contains("bistro") || name.contains("bar") || name.contains("cafe") || name.contains("coffee") {
+            return "fork.knife"
+        }
+        return "mappin.and.ellipse"
     }
-    private func estimatedReward(_ etaSec: TimeInterval) -> Int {
-        max(1, Int(((etaSec / 60) * 0.5).rounded()))
+
+    private func placeIconColor(for destinationName: String) -> Color {
+        let name = destinationName.folding(options: .diacriticInsensitive, locale: .current).lowercased()
+
+        if name.contains("park") || name.contains("garden") || name.contains("forest") {
+            return DS.positive
+        }
+        if name.contains("restaurant") || name.contains("bistro") || name.contains("bar") || name.contains("cafe") || name.contains("coffee") {
+            return Color(red: 1.0, green: 0.62, blue: 0.2)
+        }
+        return DS.accent
+    }
+
+    private func estimatedReward(_ offer: RouteOffer) -> Int {
+        max(1, Int(offer.priceEstimate.rounded()))
     }
 }
 
@@ -517,7 +566,6 @@ struct PremiumETASlider: View {
                         .frame(width: max(8, thumbX - trackInset), height: 4)
                         .padding(.leading, trackInset)
                         .animation(.interactiveSpring(response: 0.25, dampingFraction: 0.82), value: value)
-
                     Circle()
                         .fill(Color.white)
                         .frame(width: thumbSize, height: thumbSize)

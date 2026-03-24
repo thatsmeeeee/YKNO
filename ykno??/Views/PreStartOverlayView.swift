@@ -94,13 +94,64 @@ struct PreStartOverlayView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
 
-                    if let minEta = coordinator.etaOptions.first, let maxEta = coordinator.etaOptions.last {
-                        PremiumETASlider(
-                            value: $coordinator.targetETAMinutes,
-                            range: minEta...maxEta,
-                            etaOptions: coordinator.etaOptions,
-                            isDisabled: isRunningOrPreparing || coordinator.isStartLoading || coordinator.isOffersLoading
-                        )
+                    if let minEta = coordinator.etaOptions.first,
+                       let maxEta = coordinator.etaOptions.last {
+
+                        let showLockedHint = !gating.isPremium
+
+                        VStack(spacing: 6) {
+                            PremiumETASlider(
+                                value: $coordinator.targetETAMinutes,
+                                range: minEta...maxEta,
+                                etaOptions: coordinator.etaOptions,
+                                isDisabled: isRunningOrPreparing || coordinator.isStartLoading
+                                            || coordinator.isOffersLoading
+                            )
+                            .overlay(alignment: .bottom) {
+                                if showLockedHint {
+                                    GeometryReader { geo in
+                                        let lockedOptions: [Double] = [45, 60, 90]
+                                        let thumbInset: CGFloat = 11
+                                        let usableWidth = geo.size.width - thumbInset * 2
+                                        let clusterStart = thumbInset + usableWidth * 0.62
+                                        let clusterWidth = usableWidth * 0.38
+
+                                        ForEach(lockedOptions, id: \.self) { opt in
+                                            if let idx = lockedOptions.firstIndex(of: opt) {
+                                                let fraction = CGFloat(idx) / CGFloat(max(1, lockedOptions.count - 1))
+                                                let x = clusterStart + fraction * clusterWidth
+
+                                                VStack(spacing: 2) {
+                                                    Image(systemName: "lock.fill")
+                                                        .font(.system(size: 7, weight: .semibold))
+                                                        .foregroundColor(DS.textTertiary)
+                                                    Text("\(Int(opt))")
+                                                        .font(.system(size: 9))
+                                                        .foregroundColor(DS.textTertiary)
+                                                }
+                                                .frame(width: 20)
+                                                .offset(x: x - 10, y: 0)
+                                            }
+                                        }
+                                    }
+                                    .frame(height: 28)
+                                    .allowsHitTesting(false)
+                                }
+                            }
+
+                            if showLockedHint {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "crown.fill")
+                                        .font(.system(size: 9))
+                                        .foregroundColor(DS.accent.opacity(0.6))
+                                    Text("More session lengths with Premium")
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundColor(DS.textTertiary)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, 4)
+                            }
+                        }
                     }
 
                     if !coordinator.routeOffers.isEmpty {
@@ -141,7 +192,13 @@ struct PreStartOverlayView: View {
                                 title: "Start Journey",
                                 isLoading: coordinator.isStartLoading,
                                 isDisabled: isRunningOrPreparing || coordinator.selectedOffer == nil
-                            ) { Task { await coordinator.startSelectedOffer() } }
+                            ) {
+                                if !gating.isPremium && gating.journeysToday >= FreemiumLimits.freeFullRewardJourneys {
+                                    paywall.evaluate(trigger: .premiumAttempt)
+                                } else {
+                                    Task { await coordinator.startSelectedOffer() }
+                                }
+                            }
                             .accessibilityLabel("Start journey")
                             .accessibilityHint("Starts focus journey for the selected route.")
                             .transition(.opacity.combined(with: .move(edge: .trailing)))

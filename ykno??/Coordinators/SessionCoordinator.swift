@@ -74,6 +74,7 @@ final class SessionCoordinator: ObservableObject {
     private var currentSession: FocusSession?
     private var completionEligible = false
     private var startAttemptToken: UInt64 = 0
+    private var stopRequested = false
     private var lastPersistDate: Date = .distantPast
     private var lastPersistProgressBucket: Int = -1
     private var offerCache: [Double: [RouteOffer]] = [:]
@@ -275,6 +276,7 @@ final class SessionCoordinator: ObservableObject {
             return
         }
 
+        stopRequested = false
         let attemptToken = beginStartAttempt()
         isStartLoading = true
         showBottomPanel = true
@@ -362,6 +364,7 @@ final class SessionCoordinator: ObservableObject {
 
     func stopSession(userInitiated: Bool) {
         guard state == .running || state == .preparing || isOffersLoading else { return }
+        stopRequested = true
         invalidateStartAttempt()
         locationService.cancelCurrentRequest()
 
@@ -461,6 +464,7 @@ final class SessionCoordinator: ObservableObject {
     func markCompletedIfEligible() {
         guard state == .running,
               completionEligible,
+              !stopRequested,
               progress >= 1,
               var session = currentSession,
               let offer = selectedOffer else { return }
@@ -534,6 +538,7 @@ final class SessionCoordinator: ObservableObject {
     /// Called from the completion screen's "New Journey" button.
     /// Resets all state so the user can start a fresh session.
     func resetToIdle() {
+        stopRequested       = false
         completedResult     = nil
         rewardUnlocked      = false
         completionEligible  = false
@@ -636,6 +641,7 @@ final class SessionCoordinator: ObservableObject {
     }
 
     private func teardownSession(clearPersistence: Bool) {
+        stopRequested = false
         cancelPanelAutoHide()
         stopDisplayLoop()
         playbackEngine.stop()
@@ -673,6 +679,7 @@ final class SessionCoordinator: ObservableObject {
     }
 
     private func finalizeCompletion() {
+        stopRequested = false
         cancelPanelAutoHide()
         stopDisplayLoop()
         playbackEngine.stop()

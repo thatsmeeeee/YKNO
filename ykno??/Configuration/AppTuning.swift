@@ -33,7 +33,7 @@ enum POISearchTuning {
     static let minCandidateDistanceMeters: CLLocationDistance = 120
     static let maxKeywordConcurrency = 8
     static let broadFallbackMinimumSpan: CLLocationDegrees = 0.50
-    // Urban routing speed assumed for route targeting (~18 km/h)
-    // Slightly conservative so candidate distances are shorter and pacing feels natural.
-    static let estimatedUrbanSpeedMps: Double = 5.0
+    // Urban routing speed assumed for route targeting (~21.6 km/h).
+    // Keep aligned with tests and observed MKDirections urban baseline.
+    static let estimatedUrbanSpeedMps: Double = 6.0
 }

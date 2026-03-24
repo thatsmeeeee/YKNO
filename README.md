@@ -118,7 +118,7 @@ Premium focus + route simulation app built in SwiftUI.
 Run tests:
 
 ```bash
-xcodebuild test -scheme "YKNO" -destination 'platform=iOS Simulator,name=iPhone 16'
+xcodebuild test -scheme "ykno??" -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 
 ## Notes
