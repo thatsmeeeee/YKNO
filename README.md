@@ -6,7 +6,7 @@ Premium focus + route simulation app built in SwiftUI.
 
 ## Current Project Snapshot (real state)
 
-**Date:** 2026-03-13  
+**Date:** 2026-04-03  
 **Overall:** Strong MVP / internal beta quality. Core loop is implemented and test-covered. Main remaining work is product hardening and release readiness.
 
 ### ✅ What is already implemented
@@ -86,7 +86,7 @@ Premium focus + route simulation app built in SwiftUI.
 
 1. Open `ykno??.xcodeproj` in Xcode.
 2. Select the `YKNO` scheme.
-3. Run on iOS Simulator (iOS 18+ recommended).
+3. Run on iOS Simulator (iOS 26.4+ recommended).
 4. Open `Account` and sign in with Apple if auth flows need testing.
 
 ## Onboarding Checklist
@@ -118,7 +118,7 @@ Premium focus + route simulation app built in SwiftUI.
 Run tests:
 
 ```bash
-xcodebuild test -scheme "ykno??" -destination 'platform=iOS Simulator,name=iPhone 17'
+xcodebuild test -project "ykno??.xcodeproj" -scheme "ykno??" -destination 'platform=iOS Simulator,OS=26.4,name=iPhone 17'
 ```
 
 ## Notes
